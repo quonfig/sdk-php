@@ -27,8 +27,6 @@ final class InProcessTelemetry extends Telemetry
 
     private bool $closed = false;
 
-    private bool $shutdownRegistered = false;
-
     public function __construct(
         Poster $poster,
         string $url,
@@ -61,16 +59,8 @@ final class InProcessTelemetry extends Telemetry
 
     protected function recorded(): void
     {
-        if (!$this->shutdownRegistered) {
-            $this->shutdownRegistered = true;
-            // A weak reference: the shutdown hook must not keep a client
-            // (and its snapshot) alive. A client freed earlier flushes from
-            // its destructor.
-            $weak = \WeakReference::create($this);
-            register_shutdown_function(static function () use ($weak): void {
-                $weak->get()?->close();
-            });
-        }
+        // A client freed earlier flushes from its destructor.
+        $this->scheduleClose();
         if ($this->clock->now() >= $this->nextTickAt) {
             $this->tick();
         }

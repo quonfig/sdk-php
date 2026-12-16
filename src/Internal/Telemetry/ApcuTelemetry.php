@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Quonfig\Internal\Telemetry;
 
 use Psr\Log\LoggerInterface;
+use Quonfig\Internal\AfterResponse;
 use Quonfig\Internal\Clock;
 
 /**
@@ -15,10 +16,12 @@ use Quonfig\Internal\Clock;
  * not wait on each other however many workers finish at once.
  *
  * Folding the slots into the shared window (compaction) and sending it are
- * done by one process at a time, after its response
- * (fastcgi_finish_request()), under a non-blocking lock: every
+ * done by one process at a time, under a non-blocking lock: every
  * COMPACT_EVERY requests, and when the shared window is 60s old, when it is
- * also sent. The transport state (retained batches, resend floor,
+ * also sent. Request shutdown does both in the SDK's post-response phase
+ * (Internal\AfterResponse), after fastcgi_finish_request() and after a
+ * due config refresh, so no user waits for them and the refresh's failover
+ * counters are in the window. This class never ends a response itself. The transport state (retained batches, resend floor,
  * disabled) lives in APCu too, so the requests that take turns sending
  * share one policy. One POST per FPM master per minute; instanceHash is
  * stable per store.
@@ -28,8 +31,13 @@ use Quonfig\Internal\Clock;
  * are lost when APCu is wiped (a deploy, an FPM reload, a full-cache
  * expunge), or when requests outrun compaction by more than RING slots.
  *
- * Long-lived processes on this path (a FrankenPHP worker) also append
- * from the record path once their own window is 60s old.
+ * A process whose window is 60s old appends, compacts and sends from the
+ * record path, inline (no response is ended): a FrankenPHP worker, whose
+ * shutdown runs only when the worker exits, the way the in-process
+ * aggregator sends from the record path; or a request over 60s long.
+ *
+ * Every telemetry key has a TTL (a few intervals; small counters aside),
+ * so telemetry never fills APCu enough to expunge the config snapshot.
  *
  * @internal
  */
@@ -54,18 +62,24 @@ final class ApcuTelemetry extends Telemetry
 
     private const LOCK_TTL = 30;
     private const SLOT_TTL = 3600;
+
+    /** The TTL of the shared window, transport state, late list and window clock (10 intervals at least). */
+    private const STATE_TTL = 600;
+
+    /** How long a 401/403/404 keeps this host's telemetry off before it is tried again. */
+    private const DISABLED_TTL = 3600;
     private const MAX_LATE = 1024;
 
     /** How long a numbered slot may stay unstored before it counts as lost. */
     private const LATE_GRACE = 10.0;
-
-    private bool $shutdownRegistered = false;
 
     private bool $closed = false;
 
     private bool $sharedDisabled;
 
     private float $localOpenedAt;
+
+    private readonly int $stateTtl;
 
     public function __construct(
         private readonly string $storeId,
@@ -78,6 +92,7 @@ final class ApcuTelemetry extends Telemetry
         float $interval = self::SYNC_INTERVAL,
     ) {
         parent::__construct($poster, $url, $logger, $clock, $collectSummaries, $contextMode, $interval);
+        $this->stateTtl = max(self::STATE_TTL, (int) ceil(10 * $interval));
         $this->localOpenedAt = $clock->now();
         // Read once per client (once per request): never on the
         // evaluation path.
@@ -110,14 +125,9 @@ final class ApcuTelemetry extends Telemetry
 
     protected function recorded(): void
     {
-        if (!$this->shutdownRegistered) {
-            $this->shutdownRegistered = true;
-            $weak = \WeakReference::create($this);
-            register_shutdown_function(static function () use ($weak): void {
-                $weak->get()?->close();
-            });
-        }
+        $this->scheduleClose();
         if ($this->clock->now() - $this->localOpenedAt >= $this->interval) {
+            // Inline, never ending the response (see the class docblock).
             $this->append();
             $this->afterResponse(false);
         }
@@ -146,7 +156,7 @@ final class ApcuTelemetry extends Telemetry
             return false;
         }
         $stored = apcu_store($this->slotKey($n), serialize([$n, $local]), self::SLOT_TTL);
-        apcu_add($this->key('opened'), $this->clock->now(), 0);
+        apcu_add($this->key('opened'), $this->clock->now(), $this->stateTtl);
 
         return $stored;
     }
@@ -154,8 +164,9 @@ final class ApcuTelemetry extends Telemetry
     /**
      * Compact, and send when the shared window is $interval old (or now,
      * $force), unless another process is doing it. Compacts only when
-     * COMPACT_EVERY slots are pending or the window is due. Ends the
-     * response first (fastcgi_finish_request()), so no user waits for it.
+     * COMPACT_EVERY slots are pending or the window is due. Runs inline:
+     * it never ends the response (request shutdown calls it from the
+     * post-response phase, Internal\AfterResponse).
      */
     public function afterResponse(bool $force): void
     {
@@ -173,14 +184,25 @@ final class ApcuTelemetry extends Telemetry
             return; // another process is compacting or sending
         }
         try {
-            if (\function_exists('fastcgi_finish_request')) {
-                @fastcgi_finish_request();
-            }
-            $shared = $this->compact();
+            $c = $this->compact();
             if ($sendDue) {
-                $this->send($shared);
+                $this->send($c->shared);
             }
-            apcu_store($this->key('window'), serialize($shared), 0);
+            $saved = apcu_store($this->key('window'), serialize($c->shared), $this->stateTtl);
+            if (!$saved && !$sendDue) {
+                // Nothing is committed: the slots stay and the next
+                // compaction merges them again.
+                $this->logger->debug('[quonfig] Telemetry: APCu refused the shared window; will retry');
+
+                return;
+            }
+            if (!$saved && !$c->shared->isEmpty()) {
+                // Sent what could be sent; what the transport held back
+                // for its resend floor is gone with the window.
+                $c->lost += $c->merged === [] ? 1 : \count($c->merged);
+                $this->logger->debug('[quonfig] Telemetry: APCu refused the shared window after a send; its unsent remainder is lost');
+            }
+            $this->commit($c);
         } catch (\Throwable $e) {
             $this->logger->debug('[quonfig] Telemetry send failed: ' . $e->getMessage());
         } finally {
@@ -188,8 +210,8 @@ final class ApcuTelemetry extends Telemetry
         }
     }
 
-    /** Fold the pending slots into the shared window (under the lock). */
-    private function compact(): Window
+    /** Fold the pending slots into a copy of the shared window (under the lock); commit() records it. */
+    private function compact(): Compaction
     {
         $now = $this->clock->now();
         $shared = $this->loadWindow() ?? new Window();
@@ -207,6 +229,7 @@ final class ApcuTelemetry extends Telemetry
             $indexes[] = $i;
         }
         $stillLate = [];
+        $merged = [];
         foreach ($indexes as $i) {
             if (!\is_int($i)) {
                 continue;
@@ -216,7 +239,7 @@ final class ApcuTelemetry extends Telemetry
             [$n, $window] = \is_array($slot) ? [self::int($slot[0] ?? null), $slot[1] ?? null] : [null, null];
             if ($n === $i && $window instanceof Window) {
                 $shared->merge($window, $now);
-                apcu_delete($this->slotKey($i));
+                $merged[] = $i;
             } elseif ($n !== null && $n > $i) {
                 ++$lost; // overwritten: requests outran compaction by RING
             } else {
@@ -234,17 +257,28 @@ final class ApcuTelemetry extends Telemetry
             $lost += \count($stillLate) - self::MAX_LATE;
             $stillLate = \array_slice($stillLate, -self::MAX_LATE, null, true);
         }
-        apcu_store($this->key('consumed'), $seq, 0);
-        apcu_store($this->key('late'), $stillLate, 0);
-        if ($lost > 0) {
-            apcu_inc($this->key('lost'), $lost, $ok);
-            if (!$ok) {
-                apcu_add($this->key('lost'), $lost, 0);
-            }
-            $this->logger->debug(\sprintf('[quonfig] Telemetry: %d request windows were lost (requests outran compaction)', $lost));
-        }
+        return new Compaction($shared, $merged, $seq, $stillLate, $lost);
+    }
 
-        return $shared;
+    /**
+     * Record a compaction once the shared window holding it is stored:
+     * delete the merged slots and advance the consumed mark. Until then a
+     * failure leaves every slot in place for the next compaction.
+     */
+    private function commit(Compaction $c): void
+    {
+        foreach ($c->merged as $i) {
+            apcu_delete($this->slotKey($i));
+        }
+        apcu_store($this->key('consumed'), $c->seq, 0);
+        apcu_store($this->key('late'), $c->late, $this->stateTtl);
+        if ($c->lost > 0) {
+            apcu_inc($this->key('lost'), $c->lost, $ok);
+            if (!$ok) {
+                apcu_add($this->key('lost'), $c->lost, 0);
+            }
+            $this->logger->debug(\sprintf('[quonfig] Telemetry: %d request windows were lost', $c->lost));
+        }
     }
 
     /** Send $shared through the shared transport state; drains it (keeping the example rate limit). */
@@ -260,11 +294,11 @@ final class ApcuTelemetry extends Telemetry
         if (!$shared->isEmpty()) {
             // The resend floor or Retry-After holds: keep aggregating and
             // wait a full interval before the next check.
-            apcu_add($this->key('opened'), $this->clock->now(), 0);
+            apcu_add($this->key('opened'), $this->clock->now(), $this->stateTtl);
         }
-        apcu_store($this->key('transport'), serialize($queue), 0);
+        apcu_store($this->key('transport'), serialize($queue), $this->stateTtl);
         if ($queue->disabled) {
-            apcu_store($this->key('disabled'), true, 0);
+            apcu_store($this->key('disabled'), true, self::DISABLED_TTL);
             $shared->drainEvents($this->clock->now());
         }
     }
@@ -277,6 +311,10 @@ final class ApcuTelemetry extends Telemetry
         return \is_int($lost) ? $lost : 0;
     }
 
+    /**
+     * Append and send the shared window now, inline (an explicit flush;
+     * it does not end the response).
+     */
     public function flush(): void
     {
         if ($this->closed) {
@@ -286,7 +324,10 @@ final class ApcuTelemetry extends Telemetry
         $this->afterResponse(true);
     }
 
-    /** Request shutdown: append, then compact or send when due. */
+    /**
+     * Request shutdown (the post-response phase): append, then compact or
+     * send when due.
+     */
     public function close(): void
     {
         if ($this->closed) {
@@ -301,9 +342,34 @@ final class ApcuTelemetry extends Telemetry
         }
     }
 
+    /**
+     * Freed before shutdown (a client in a function scope, a container
+     * replacing it): append only, cheap and inline, and leave compaction
+     * to the post-response phase.
+     */
     public function __destruct()
     {
-        $this->close();
+        if ($this->closed) {
+            return;
+        }
+        $this->closed = true;
+        if ($this->window->isEmpty()) {
+            return;
+        }
+        try {
+            $this->append();
+        } catch (\Throwable) {
+            return;
+        }
+        $storeId = $this->storeId;
+        $poster = $this->poster;
+        $url = $this->url;
+        $logger = $this->logger;
+        $clock = $this->clock;
+        $interval = $this->interval;
+        AfterResponse::final('telemetry-compact:' . $storeId, static function () use ($storeId, $poster, $url, $logger, $clock, $interval): void {
+            (new self($storeId, $poster, $url, $logger, $clock, false, self::MODE_NONE, $interval))->afterResponse(false);
+        });
     }
 
     private static function int(mixed $v): ?int

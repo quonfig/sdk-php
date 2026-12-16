@@ -12,9 +12,13 @@ use Quonfig\Internal\Store\ApcuStore;
  * Picks the telemetry sender for this SAPI (plan D10):
  *   - cli, phpdbg, embed (scripts, queue workers, RoadRunner/Octane
  *     workers): the in-process aggregator;
- *   - every other SAPI (php-fpm, mod_php, FrankenPHP, the built-in
- *     server) with APCu: the shared APCu window (T2);
- *   - those without APCu: off, with one INFO per process.
+ *   - SAPIs that can end the response early (fastcgi_finish_request():
+ *     php-fpm, FrankenPHP) with APCu: the shared APCu window (T2), whose
+ *     compaction and send run after the response;
+ *   - the rest (mod_php, the built-in server, any SAPI without
+ *     fastcgi_finish_request()), and FPM without APCu: off, with one INFO
+ *     per process. Without an early response end the compaction and the
+ *     POST would run inside the user's request.
  * Telemetry needs an SDK key (the endpoint authenticates with it and
  * attributes the data to its workspace), a telemetry URL, and at least one
  * kind of data to collect (sdk-go Options.TelemetryEnabled).
@@ -31,7 +35,8 @@ final class TelemetryFactory
 
     /**
      * @param 'none'|'shapes_only'|'periodic_example' $contextMode
-     * @param string|null                             $sapi        PHP_SAPI by default
+     * @param string|null                             $sapi             PHP_SAPI by default
+     * @param bool|null                               $canFinishRequest whether fastcgi_finish_request() exists, by default
      */
     public static function create(
         bool $enabled,
@@ -44,6 +49,7 @@ final class TelemetryFactory
         Clock $clock,
         ?string $sapi = null,
         ?Poster $poster = null,
+        ?bool $canFinishRequest = null,
     ): ?Telemetry {
         if (!$enabled || $sdkKey === null || $sdkKey === '' || $telemetryUrl === '') {
             return null;
@@ -57,12 +63,15 @@ final class TelemetryFactory
         if (\in_array($sapi, self::IN_PROCESS_SAPIS, true)) {
             return new InProcessTelemetry($poster, $url, $logger, $clock, $collectSummaries, $contextMode);
         }
-        if (ApcuStore::available()) {
+        $canFinishRequest ??= \function_exists('fastcgi_finish_request');
+        if ($canFinishRequest && ApcuStore::available()) {
             return new ApcuTelemetry($storeId, $poster, $url, $logger, $clock, $collectSummaries, $contextMode);
         }
         if (!self::$offLogged) {
             self::$offLogged = true;
-            $logger->info(\sprintf('[quonfig] telemetry is off: under the %s SAPI it aggregates across requests in APCu, which is not enabled. Flag evaluation is unaffected.', $sapi));
+            $logger->info($canFinishRequest
+                ? \sprintf('[quonfig] telemetry is off: under the %s SAPI it aggregates across requests in APCu, which is not enabled. Flag evaluation is unaffected.', $sapi)
+                : \sprintf('[quonfig] telemetry is off: the %s SAPI cannot end the response early (no fastcgi_finish_request()), so sending would delay requests. Flag evaluation is unaffected.', $sapi));
         }
 
         return null;

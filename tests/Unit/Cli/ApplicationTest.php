@@ -8,6 +8,8 @@ use PHPUnit\Framework\TestCase;
 use Quonfig\Client;
 use Quonfig\Doctor;
 use Quonfig\Internal\Cli\Application;
+use Quonfig\Internal\Store\Stores;
+use Quonfig\Tests\Support\CapturingLogger;
 use Quonfig\Tests\Support\HttpStub;
 
 /**
@@ -53,13 +55,13 @@ final class ApplicationTest extends TestCase
      *
      * @return array{int, string, string}
      */
-    private function cli(array $argv): array
+    private function cli(array $argv, float $lockWait = 10.0): array
     {
         $out = fopen('php://memory', 'w+');
         $err = fopen('php://memory', 'w+');
         self::assertIsResource($out);
         self::assertIsResource($err);
-        $code = (new Application($out, $err))->run($argv);
+        $code = (new Application($out, $err, $lockWait))->run($argv);
         rewind($out);
         rewind($err);
 
@@ -96,6 +98,30 @@ final class ApplicationTest extends TestCase
         [$code, , $err] = $this->cli(['refresh', '--sdk-key=cli-key', '--api-urls=' . $stub->url(), '--store-path=' . $this->storePath]);
         self::assertSame(1, $code);
         self::assertStringContainsString('503', $err);
+    }
+
+    public function testRefreshThatCannotTakeTheStoreLockFailsAndKeepsTheHeartbeat(): void
+    {
+        $stub = $this->delivery();
+        [$code] = $this->cli(['refresh', '--sdk-key=cli-key', '--api-urls=' . $stub->url(), '--store-path=' . $this->storePath]);
+        self::assertSame(0, $code);
+        $store = Stores::select($this->storePath, Stores::id('cli-key', [$stub->url()]), new CapturingLogger());
+        $heartbeat = $store->load()?->refresherHeartbeatAt;
+        self::assertNotNull($heartbeat);
+        $requests = \count($stub->requests());
+
+        // Something holds the store lock (a wedged refresh).
+        self::assertTrue($store->tryLock());
+        try {
+            usleep(10_000);
+            [$code, $out, $err] = $this->cli(['refresh', '--sdk-key=cli-key', '--api-urls=' . $stub->url(), '--store-path=' . $this->storePath], 0.2);
+        } finally {
+            $store->unlock();
+        }
+        self::assertSame(1, $code, $out);
+        self::assertStringContainsString('lock', $err);
+        self::assertSame($requests, \count($stub->requests()), 'nothing was fetched');
+        self::assertSame($heartbeat, $store->load()?->refresherHeartbeatAt, 'no fetch, no heartbeat: requests take refreshing back once it goes stale');
     }
 
     public function testRefreshNeedsAnSdkKey(): void

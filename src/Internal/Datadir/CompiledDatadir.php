@@ -88,6 +88,11 @@ final class CompiledDatadir
             $record->fetchedAt = microtime(true);
             try {
                 $cache->save($record);
+                if (str_starts_with($key, 'git:')) {
+                    // Once per compile (per HEAD, per host): says why a local
+                    // edit under php-fpm does not show up.
+                    $logger->info(\sprintf('[quonfig] compiled the workspace %s at commit %s and cached it until HEAD moves: uncommitted edits to its files are not read until then (the cache follows the commit, not the files)', $dir, substr($key, 4, 12)));
+                }
             } catch (\Throwable $e) {
                 $logger->debug('[quonfig] could not cache the compiled workspace: ' . $e->getMessage());
             }

@@ -10,6 +10,7 @@ use Quonfig\Exception\InitializationTimeout;
 use Quonfig\Exception\InvalidEnvironment;
 use Quonfig\Exception\MissingEnvironment;
 use Quonfig\Exception\QuonfigException;
+use Quonfig\Internal\AfterResponse;
 use Quonfig\Internal\Datadir\CompiledDatadir;
 use Quonfig\Internal\Delivery\CurlTransport;
 use Quonfig\Internal\Delivery\Delivery;
@@ -104,8 +105,6 @@ final class Client
 
     private const HEDGE_ABORT = 6.0;
 
-    /** @var array<int, true> clients (by Delivery object id) with a post-response refresh scheduled */
-    private static array $scheduled = [];
 
     private Engine $engine;
 
@@ -364,8 +363,10 @@ final class Client
 
     /**
      * Send the telemetry collected so far, now (CLI and workers), or merge
-     * it into the host's shared window and send that (PHP-FPM). A no-op
-     * when telemetry is off. Never throws.
+     * it into the host's shared window and send that (PHP-FPM). Runs inline
+     * (under PHP-FPM the request waits for the POST; it does not end the
+     * response). Telemetry is sent after the response on its own, so most
+     * apps never call this. A no-op when telemetry is off. Never throws.
      */
     public function flush(): void
     {
@@ -432,32 +433,18 @@ final class Client
         if ($delivery === null) {
             return;
         }
-        $key = spl_object_id($delivery);
-        if (isset(self::$scheduled[$key])) {
-            return;
-        }
-        self::$scheduled[$key] = true;
-        register_shutdown_function(static function () use ($delivery, $key): void {
-            // Registered from a shutdown function, so it runs after every
-            // other one (the app's included).
-            register_shutdown_function(static function () use ($delivery, $key): void {
-                unset(self::$scheduled[$key]);
-                if (\function_exists('fastcgi_finish_request')) {
-                    @fastcgi_finish_request();
-                }
-                try {
-                    // A refresh can take seconds during an outage. Write and
-                    // unlock the PHP session first (only when this request
-                    // will fetch), or the user's next request blocks on
-                    // session_start() behind it: the session module closes
-                    // it only after every shutdown function.
-                    $delivery->refreshIfDue(static function (): void {
-                        if (session_status() === PHP_SESSION_ACTIVE) {
-                            session_write_close();
-                        }
-                    });
-                } catch (\Throwable) {
-                    // Never surface from shutdown; the next request retries.
+        // After every other shutdown function and before the telemetry
+        // closes, so the failover counters it records are sent
+        // (Internal\AfterResponse).
+        AfterResponse::refresh('refresh:' . spl_object_id($delivery), static function () use ($delivery): void {
+            // A refresh can take seconds during an outage. Write and unlock
+            // the PHP session first (only when this request will fetch), or
+            // the user's next request blocks on session_start() behind it:
+            // the session module closes it only after every shutdown
+            // function.
+            $delivery->refreshIfDue(static function (): void {
+                if (session_status() === PHP_SESSION_ACTIVE) {
+                    session_write_close();
                 }
             });
         });

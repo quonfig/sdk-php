@@ -139,4 +139,14 @@ final class WindowTest extends TestCase
         self::assertCount(1, $byKind['exampleContexts']['examples'], 'two requests, one context group: one example');
         self::assertSame(1, $byKind['failover']['guardRejected']);
     }
+
+    public function testMergeOfAnEarlierWindowWithOnlyKnownGroupsLowersTheStart(): void
+    {
+        $shared = new Window();
+        $shared->recordEvaluation('id-a', 'flag.a', 'feature_flag', 0, 0, ['bool' => true], 'true', 2, 5000);
+        $late = new Window(); // a late slot: same counter group, recorded earlier
+        $late->recordEvaluation('id-a', 'flag.a', 'feature_flag', 0, 0, ['bool' => true], 'true', 2, 1000);
+        $shared->merge($late, 6.0);
+        self::assertSame(1000, $shared->summaryStart, 'the merged window covers the earlier evaluation');
+    }
 }

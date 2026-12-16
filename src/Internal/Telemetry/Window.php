@@ -184,6 +184,11 @@ final class Window
      */
     public function merge(self $other, float $now): void
     {
+        // Once per merge, not per new group: a window of known groups only
+        // (a late slot) can still start earlier than this one.
+        if ($other->summaryStart !== 0 && $other->summaries !== [] && ($this->summaryStart === 0 || $other->summaryStart < $this->summaryStart)) {
+            $this->summaryStart = $other->summaryStart;
+        }
         foreach ($other->summaries as $group => $s) {
             if (isset($this->summaries[$group])) {
                 $this->summaries[$group]['count'] += $s['count'];
@@ -192,8 +197,8 @@ final class Window
             if (\count($this->summaries) >= $this->maxSummaries) {
                 continue;
             }
-            if ($this->summaryStart === 0 || ($other->summaryStart !== 0 && $other->summaryStart < $this->summaryStart)) {
-                $this->summaryStart = $other->summaryStart !== 0 ? $other->summaryStart : (int) floor($now * 1000);
+            if ($this->summaryStart === 0) {
+                $this->summaryStart = (int) floor($now * 1000);
             }
             $this->summaries[$group] = $s;
         }

@@ -118,9 +118,10 @@ jobs:
         if: matrix.dependencies == 'highest'
         run: php bench/per-request.php 300 2000
 
-      # Shutdown-merge contention of the FPM telemetry window (plan D10,
-      # T2): 200 forked workers sharing one APCu segment. Gates p99 merge
-      # latency <= 10ms and dropped windows <= 0.1%.
+      # Shutdown contention of the FPM telemetry window (plan D10, T2): 200
+      # forked workers sharing one APCu segment. Gates <= 0.1% of recorded
+      # evaluations missing, and the append's p99 <= 100ms (it runs after
+      # the response on FPM; the bound catches lock-serialized merging).
       - name: Telemetry contention bench
         if: matrix.dependencies == 'highest'
         run: php bench/telemetry-contention.php 200 50

@@ -55,8 +55,9 @@ final class Application
     /**
      * @param resource $out
      * @param resource $err
+     * @param float    $lockWait seconds `refresh` waits for a refresh another process is running
      */
-    public function __construct(private $out, private $err) {}
+    public function __construct(private $out, private $err, private readonly float $lockWait = 10.0) {}
 
     /** @param list<string> $argv the arguments after the program name */
     public function run(array $argv): int
@@ -147,11 +148,21 @@ final class Application
             $store,
             $logger,
             $apiUrls,
-            new DeliveryConfig(lockWait: 10.0),
+            new DeliveryConfig(lockWait: $this->lockWait),
             new SystemClock(),
         );
         $started = microtime(true);
         $record = $delivery->refresh();
+        $fetched = $record?->fetchedAt !== null && $record->fetchedAt >= $started;
+        $failed = $record?->failure !== null && $record->failure->lastFailureAt >= $started;
+        if (!$fetched && !$failed) {
+            // refresh() gave up on the store lock: nothing was fetched. Do
+            // not stamp the heartbeat, so a wedged lock cannot keep requests
+            // from refreshing (they take over once the heartbeat is stale).
+            fwrite($this->err, \sprintf("quonfig refresh: failed: another process held the store lock for %.1fs; nothing was fetched\n", $this->lockWait));
+
+            return 1;
+        }
         if ($record?->envelope === null || ($record->failure !== null && $record->failure->lastFailureAt >= $started)) {
             fwrite($this->err, \sprintf(
                 "quonfig refresh: failed%s\n",

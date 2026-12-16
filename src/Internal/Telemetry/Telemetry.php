@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Quonfig\Internal\Telemetry;
 
 use Psr\Log\LoggerInterface;
+use Quonfig\Internal\AfterResponse;
 use Quonfig\Internal\Clock;
 use Quonfig\Internal\Envelope\Config;
 use Quonfig\Internal\Envelope\ConfigType;
@@ -36,6 +37,12 @@ abstract class Telemetry
 
     protected Window $window;
 
+    private static int $instances = 0;
+
+    private readonly int $instanceId;
+
+    private bool $closeScheduled = false;
+
     /**
      * @param 'none'|'shapes_only'|'periodic_example' $contextMode
      */
@@ -50,6 +57,25 @@ abstract class Telemetry
         protected readonly float $interval = self::SYNC_INTERVAL,
     ) {
         $this->window = new Window();
+        $this->instanceId = ++self::$instances;
+    }
+
+    /**
+     * Close at the end of the SDK's post-response phase (AfterResponse):
+     * after the response and after a due refresh, whose failover counters
+     * this window then carries. A weak reference: the hook must not keep
+     * a discarded client's telemetry alive (its destructor handles that).
+     */
+    protected function scheduleClose(): void
+    {
+        if ($this->closeScheduled) {
+            return;
+        }
+        $this->closeScheduled = true;
+        $weak = \WeakReference::create($this);
+        AfterResponse::final('telemetry:' . $this->instanceId, static function () use ($weak): void {
+            $weak->get()?->close();
+        });
     }
 
     /** Whether evaluations should hand their context over at all. */

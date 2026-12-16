@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Quonfig;
 
 use Psr\Log\NullLogger;
+use Quonfig\Internal\Datadir\CompiledDatadir;
 use Quonfig\Internal\Store\ApcuStore;
 use Quonfig\Internal\Store\Stores;
 
@@ -27,8 +28,9 @@ final class Doctor
     private function __construct() {}
 
     /**
-     * @param array{sdkKey?: string, apiUrls?: list<string>, storePath?: string} $options the
-     *                                                                                  same as the Client's (sdkKey defaults to QUONFIG_BACKEND_SDK_KEY)
+     * @param array{sdkKey?: string, apiUrls?: list<string>, storePath?: string, dataDir?: string} $options the
+     *                                                                                                    same as the Client's (sdkKey defaults to QUONFIG_BACKEND_SDK_KEY,
+     *                                                                                                    dataDir to QUONFIG_DIR)
      *
      * @return array{ok: bool, checks: list<array{check: string, status: 'ok'|'info'|'warn'|'fail', detail: string}>}
      */
@@ -54,6 +56,20 @@ final class Doctor
         }
         $secrets = \extension_loaded('sodium') && \extension_loaded('openssl');
         $add('ext-sodium/openssl', $secrets ? 'ok' : 'info', $secrets ? 'loaded' : 'missing: configs holding encrypted secrets cannot be read');
+
+        $dataDir = $options['dataDir'] ?? '';
+        if ($dataDir === '') {
+            $env = getenv('QUONFIG_DIR');
+            $dataDir = \is_string($env) ? $env : '';
+        }
+        if ($dataDir !== '') {
+            $key = CompiledDatadir::key($dataDir);
+            $add('datadir', $key === null ? 'warn' : 'info', match (true) {
+                $key === null => $dataDir . ': no workspace files found',
+                str_starts_with($key, 'git:') => \sprintf('%s: under PHP-FPM the compiled workspace is cached per commit (%s); uncommitted edits to its files are not read until HEAD moves', $dataDir, substr($key, 4, 12)),
+                default => \sprintf('%s: no .git, so the compiled workspace is cached per content hash; edits are read on the next request', $dataDir),
+            });
+        }
 
         $sdkKey = $options['sdkKey'] ?? '';
         if ($sdkKey === '') {
@@ -102,7 +118,12 @@ final class Doctor
         if (\in_array(\PHP_SAPI, ['cli', 'phpdbg', 'embed'], true)) {
             $add('telemetry', 'ok', 'this SAPI sends from the process every 60s and at exit');
         } else {
-            $add('telemetry', $apcu ? 'ok' : 'warn', $apcu ? 'requests merge into a shared APCu window, sent once a minute after a response' : 'off: needs APCu under this SAPI');
+            $finish = \function_exists('fastcgi_finish_request');
+            $add('telemetry', $apcu && $finish ? 'ok' : 'warn', match (true) {
+                !$finish => 'off: this SAPI cannot end the response early (no fastcgi_finish_request()), so sending would delay requests',
+                !$apcu => 'off: needs APCu under this SAPI',
+                default => 'requests merge into a shared APCu window after their response; it is sent once a minute',
+            });
         }
 
         return self::finish($checks);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Quonfig\Tests\Unit\Internal\Telemetry;
 
 use PHPUnit\Framework\TestCase;
+use Quonfig\Internal\AfterResponse;
 use Quonfig\Internal\Delivery\Delivery;
 use Quonfig\Internal\Delivery\DeliveryConfig;
 use Quonfig\Internal\Envelope\Config;
@@ -98,17 +99,19 @@ final class TelemetryTest extends TestCase
 
     public function testFactoryPicksTheSenderBySapi(): void
     {
-        $make = fn(string $sapi, bool $enabled = true, ?string $key = 'k', bool $summaries = true, string $mode = Telemetry::MODE_EXAMPLES): ?Telemetry => TelemetryFactory::create($enabled, $key, 'https://t.example', $summaries, $mode, 'store', $this->logger, $this->clock, $sapi, new FakePoster());
+        $make = fn(string $sapi, bool $enabled = true, ?string $key = 'k', bool $summaries = true, string $mode = Telemetry::MODE_EXAMPLES, bool $finish = true): ?Telemetry => TelemetryFactory::create($enabled, $key, 'https://t.example', $summaries, $mode, 'store', $this->logger, $this->clock, $sapi, new FakePoster(), $finish);
         self::assertInstanceOf(InProcessTelemetry::class, $make('cli'));
         self::assertInstanceOf(InProcessTelemetry::class, $make('phpdbg'));
         self::assertNull($make('cli', enabled: false));
         self::assertNull($make('cli', key: null), 'no SDK key: nothing to attribute the data to');
         self::assertNull($make('cli', summaries: false, mode: Telemetry::MODE_NONE), 'nothing to collect');
+        self::assertNull($make('apache2handler', finish: false), 'mod_php cannot end the response early: off, even with APCu');
+        self::assertNull($make('cli-server', finish: false), 'the built-in server: off');
         if (ApcuStore::available()) {
             self::assertInstanceOf(ApcuTelemetry::class, $make('fpm-fcgi'));
+            self::assertInstanceOf(ApcuTelemetry::class, $make('frankenphp'));
         } else {
             self::assertNull($make('fpm-fcgi'), 'FPM without APCu: off');
-            self::assertStringContainsString('telemetry is off', $this->logger->records[0]['message'] ?? '');
         }
     }
 
@@ -222,5 +225,123 @@ final class TelemetryTest extends TestCase
         }
         self::assertSame(ApcuTelemetry::COMPACT_EVERY + 2, $count, 'every request\'s evaluation arrives, the late one included');
         self::assertSame(0, (new ApcuTelemetry($store, $poster, self::URL, $this->logger, $this->clock, true, Telemetry::MODE_NONE))->lostWindows());
+    }
+
+    private function apcuRequest(string $store, FakePoster $poster): ApcuTelemetry
+    {
+        return new ApcuTelemetry($store, $poster, self::URL, $this->logger, $this->clock, true, Telemetry::MODE_EXAMPLES);
+    }
+
+    public function testApcuNeverEndsTheResponseOutsideThePostResponsePhase(): void
+    {
+        if (!ApcuStore::available()) {
+            self::markTestSkipped('needs APCu with apc.enable_cli=1 (CI enables it)');
+        }
+        AfterResponse::run(); // tasks other tests left pending
+        $ended = 0;
+        AfterResponse::$finisher = static function () use (&$ended): void {
+            ++$ended;
+        };
+        try {
+            $store = 'tel-' . bin2hex(random_bytes(6));
+            $poster = new FakePoster();
+            $t = $this->apcuRequest($store, $poster);
+            $t->recordContext(self::ctx('a'));
+            $this->clock->advance(61);
+            $t->recordContext(self::ctx('b')); // a 60s-old window: appended and compacted inline
+            $t->flush(); // an explicit flush sends inline
+            self::assertCount(1, $poster->posts);
+            self::assertSame(0, $ended, 'neither a long request nor flush() ends the user\'s response');
+
+            $t->recordContext(self::ctx('c'));
+            AfterResponse::run();
+            self::assertSame(1, $ended, 'only the post-response phase ends it');
+
+            // A client freed mid-request appends and leaves compaction to
+            // the post-response phase.
+            $u = $this->apcuRequest($store, $poster);
+            $u->recordContext(self::ctx('d'));
+            unset($u);
+            self::assertSame(1, $ended);
+            self::assertTrue(AfterResponse::pending('telemetry-compact:' . $store));
+            $this->clock->advance(61);
+            AfterResponse::run();
+            self::assertSame(2, $ended);
+            self::assertCount(2, $poster->posts, 'the freed client\'s window was sent from the post-response phase');
+        } finally {
+            AfterResponse::$finisher = null;
+        }
+    }
+
+    public function testApcuFailedSendIsRetainedAndTheResendFloorHoldsAcrossProcesses(): void
+    {
+        if (!ApcuStore::available()) {
+            self::markTestSkipped('needs APCu with apc.enable_cli=1 (CI enables it)');
+        }
+        $store = 'tel-' . bin2hex(random_bytes(6));
+        $poster = new FakePoster([[503, '', ''], [202, '', '']]);
+        $request = function (string $user) use ($store, $poster): ApcuTelemetry {
+            $t = $this->apcuRequest($store, $poster);
+            $t->recordContext(self::ctx($user));
+
+            return $t;
+        };
+        $request('a')->close();
+        $this->clock->advance(60);
+        $request('b')->close();
+        self::assertCount(1, $poster->posts, 'the due window was sent, and failed');
+
+        // Another process 10s later: inside the 30s resend floor, kept in
+        // APCu, so even a forced flush does not send.
+        $this->clock->advance(10);
+        $request('c')->flush();
+        self::assertCount(1, $poster->posts, 'the resend floor holds for every process on the host');
+        self::assertTrue(apcu_exists("quonfig:v1:tel:{$store}:opened"), 'the window clock is re-armed while sending is held');
+        foreach (['window', 'transport', 'opened', 'late'] as $key) {
+            $info = apcu_key_info("quonfig:v1:tel:{$store}:{$key}");
+            self::assertIsArray($info, $key);
+            self::assertGreaterThan(0, $info['ttl'], "{$key} has a TTL");
+        }
+
+        $this->clock->advance(60);
+        $request('d')->close();
+        self::assertCount(3, $poster->posts, 'the retained batch is resent, then the live window');
+        self::assertSame($poster->posts[0]['body'], $poster->posts[1]['body'], 'retained byte-for-byte');
+        $users = [];
+        foreach (\array_slice($poster->posts, 2) as $p) {
+            foreach (json_decode($p['body'], true, 512, JSON_THROW_ON_ERROR)['events'] as $e) {
+                foreach ($e['exampleContexts']['examples'] ?? [] as $ex) {
+                    $users[] = $ex['contextSet']['contexts'][0]['values']['key'];
+                }
+            }
+        }
+        sort($users);
+        self::assertSame(['c', 'd'], $users);
+    }
+
+    public function testApcuAuthFailureTurnsTelemetryOffForEveryProcessForAnHour(): void
+    {
+        if (!ApcuStore::available()) {
+            self::markTestSkipped('needs APCu with apc.enable_cli=1 (CI enables it)');
+        }
+        $store = 'tel-' . bin2hex(random_bytes(6));
+        $poster = new FakePoster([[401, '', '']]);
+        $a = $this->apcuRequest($store, $poster);
+        $a->recordContext(self::ctx('a'));
+        $a->close();
+        $this->clock->advance(60);
+        $b = $this->apcuRequest($store, $poster);
+        $b->recordContext(self::ctx('b'));
+        $b->close();
+        self::assertCount(1, $poster->posts);
+        $info = apcu_key_info("quonfig:v1:tel:{$store}:disabled");
+        self::assertIsArray($info);
+        self::assertSame(3600, $info['ttl']);
+
+        $c = $this->apcuRequest($store, $poster);
+        $c->recordContext(self::ctx('c'));
+        $c->flush();
+        $c->close();
+        self::assertCount(1, $poster->posts, 'a new request honours the shared off switch');
     }
 }
