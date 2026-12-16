@@ -41,6 +41,7 @@ jobs:
       # main, so a typo in shared YAML can't break every SDK's CI at once.
       # Bump to a newer tag when adopting new test cases (see
       # integration-test-data/RELEASING.md).
+      # It also holds corpus/golden-v1, replayed by tests/Golden.
       - name: Checkout integration-test-data
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -62,7 +63,8 @@ jobs:
           # apcu: the shared snapshot store and FPM telemetry window;
           # enabled for the CLI so its tests run (it is off in the CLI by
           # default). pcntl: the telemetry contention bench forks workers.
-          extensions: curl, json, sodium, openssl, apcu, pcntl
+          # zlib: the golden corpus replay reads cases.jsonl.gz (tests only).
+          extensions: curl, json, sodium, openssl, apcu, pcntl, zlib
           ini-values: apc.enable_cli=1
           coverage: none
           tools: composer:v2

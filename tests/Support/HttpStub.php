@@ -90,6 +90,28 @@ final class HttpStub
         return $out;
     }
 
+    /**
+     * How many requests of $method the stub received, without holding the
+     * bodies in memory (telemetry POSTs can be megabytes each).
+     */
+    public function countRequests(string $method): int
+    {
+        $n = 0;
+        $fh = fopen($this->dir . '/requests.jsonl', 'r');
+        if ($fh === false) {
+            return 0;
+        }
+        while (($line = fgets($fh)) !== false) {
+            $r = json_decode($line, true);
+            if (\is_array($r) && ($r['method'] ?? null) === $method) {
+                ++$n;
+            }
+        }
+        fclose($fh);
+
+        return $n;
+    }
+
     public function stop(): void
     {
         if ($this->stopped) {
