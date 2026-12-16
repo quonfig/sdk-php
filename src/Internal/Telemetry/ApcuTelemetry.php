@@ -38,8 +38,14 @@ final class ApcuTelemetry extends Telemetry
     /** Slots in the ring: how far requests may run ahead of compaction. */
     public const RING = 4096;
 
-    /** Compact once this many slots are pending. */
-    public const COMPACT_EVERY = 64;
+    /**
+     * Compact once this many slots are pending (else only when the window
+     * is due). Each compaction rewrites the shared window, up to a few MB
+     * with 10k example contexts, so it is kept rare: frequent rewrites churn
+     * and fragment APCu, and a full APCu expunges everything, the config
+     * snapshot included.
+     */
+    public const COMPACT_EVERY = 1024;
 
     private const LOCK_TTL = 30;
     private const SLOT_TTL = 3600;

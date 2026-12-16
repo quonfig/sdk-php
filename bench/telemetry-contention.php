@@ -136,7 +136,10 @@ $missing = $expected === 0 ? 1.0 : ($expected - $delivered) / $expected;
 printf("telemetry request shutdown, %d workers x %d requests (%d samples, %.1fs, %d CPUs)\n", $workers, $requests, $n, $elapsed, (int) (shell_exec('getconf _NPROCESSORS_ONLN') ?: 0));
 printf("  append (the user waits):       p50 %.3fms  p95 %.3fms  p99 %.3fms  max %.3fms\n", $pct($append, 0.50), $pct($append, 0.95), $pct($append, 0.99), $pct($append, 1.0));
 printf("  compact/send (after response): p50 %.3fms  p99 %.3fms  max %.3fms\n", $pct($after, 0.50), $pct($after, 0.99), $pct($after, 1.0));
+$apcu = apcu_cache_info(true);
+$sma = apcu_sma_info(true);
 printf("  evaluations recorded %d, delivered %d (%.3f%% missing); windows lost %d\n", $expected, $delivered, 100 * $missing, $lost);
+printf("  APCu: %d expunges, %.1f of %.1f MiB free\n", $apcu['expunges'] ?? -1, ($sma['avail_mem'] ?? 0) / 1048576, (($sma['num_seg'] ?? 0) * ($sma['seg_size'] ?? 0)) / 1048576);
 
 $ok = $n === $workers * $requests && $pct($append, 0.99) <= 10.0 && $missing <= 0.001;
 echo $ok ? "  PASS (append p99 <= 10ms, <= 0.1% missing)\n" : "  FAIL: the budget is append p99 <= 10ms and <= 0.1% of evaluations missing\n";
