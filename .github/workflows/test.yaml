@@ -42,13 +42,20 @@ jobs:
       - name: Validate composer.json
         run: composer validate --strict
 
-      # No composer.lock is committed (this is a library), so every job
-      # resolves fresh for its PHP version.
+      # composer.lock is committed so the ssdlc / deps scan sees our
+      # dependency tree (composer never ships a library's lock to customers).
+      # It is resolved for config.platform.php 8.2, the floor:
+      #   - PHP 8.2 highest installs exactly the lock, so the lock is exercised.
+      #   - PHP 8.3+ drop the platform pin and resolve fresh for their version.
+      #   - prefer-lowest resolves the lowest versions our constraints allow.
       - name: Install dependencies (${{ matrix.dependencies }})
         run: |
           if [ "${{ matrix.dependencies }}" = "lowest" ]; then
             composer update --prefer-lowest --prefer-stable --no-interaction --no-progress
+          elif [ "${{ matrix.php }}" = "8.2" ]; then
+            composer install --no-interaction --no-progress
           else
+            composer config --unset platform.php
             composer update --no-interaction --no-progress
           fi
 

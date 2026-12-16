@@ -2,6 +2,3 @@ vendor/
 .phpunit.cache/
 .php-cs-fixer.cache
 composer.phar
-# A library does not commit its lock file: CI resolves fresh on every PHP
-# version in the matrix, plus a --prefer-lowest job.
-composer.lock
