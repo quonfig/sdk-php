@@ -107,6 +107,14 @@ jobs:
       - name: PHPUnit
         run: vendor/bin/phpunit
 
+      # get_or_raise runs here, not in phpunit.xml.dist, until its init cases
+      # can: those need delivery mode (P5c, qfg-mbxe1 .3i). The filter keeps
+      # every case whose name has no "Init" or "PreReady" (80 of 109 at
+      # ITD v2026.12.16); drop this step and list the file in phpunit.xml.dist
+      # when P5c lands.
+      - name: PHPUnit (get_or_raise, non-init cases)
+        run: composer test:get-or-raise
+
       - name: PHPStan (level max on src/)
         run: vendor/bin/phpstan analyse --no-progress
 

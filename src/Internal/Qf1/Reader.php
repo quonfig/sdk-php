@@ -122,7 +122,7 @@ final class Reader
     }
 
     /**
-     * The parsed keyset (spec 6.2): fingerprint -> [private, public].
+     * The parsed keyset (spec 6.2), cached on a digest of the env value.
      *
      * @return array<string, array{string, string}>
      *
@@ -134,9 +134,32 @@ final class Reader
         if (isset($this->cache[$name]) && hash_equals($this->cache[$name]['digest'], $digest)) {
             return $this->cache[$name]['keys'];
         }
+        $parsed = self::parseKeyset($name, $value);
+        if ($parsed['skipped'] !== [] && $this->warn !== null) {
+            $skipped = array_map(static fn(array $s): string => \sprintf('entry %d (%s)', $s['position'], $s['version']), $parsed['skipped']);
+            ($this->warn)(\sprintf('qf1: %s %s %s; skipped', $name, implode(', ', $skipped), \count($skipped) > 1 ? 'are a later key format' : 'is a later key format'));
+        }
+        $this->cache[$name] = ['digest' => $digest, 'keys' => $parsed['keys']];
+
+        return $parsed['keys'];
+    }
+
+    /**
+     * A keyset env value (spec 6.2): comma-separated private key entries,
+     * each trimmed of space, tab, CR and LF. Every entry's format is checked
+     * before any key is derived; a later format (qf2-priv-... and up) is
+     * skipped, not an error. Errors name the keyset and an entry's position,
+     * never key material. Returns fingerprint -> [private, public] and the
+     * skipped entries.
+     *
+     * @return array{keys: array<string, array{string, string}>, skipped: list<array{position: int, version: string}>}
+     *
+     * @throws Qf1Error
+     */
+    public static function parseKeyset(string $name, string $value): array
+    {
         $entries = [];
         foreach (explode(',', $value) as $piece) {
-            // Spec 6.2: trim only space, tab, CR and LF.
             $piece = trim($piece, " \t\r\n");
             if ($piece !== '') {
                 $entries[] = $piece;
@@ -145,25 +168,18 @@ final class Reader
         if ($entries === []) {
             throw new Qf1Error(Qf1Error::KEYSET_MISSING, "value is encrypted to {$name}; {$name} is set but holds no keys");
         }
-        // Every entry's format is checked before any key is derived. A later
-        // format (qf2-priv-... and up) is skipped, not an error.
         $raws = [];
         $skipped = [];
         foreach ($entries as $i => $entry) {
             if (preg_match('/^(qf(?:[2-9]|[1-9][0-9]+))-priv-[A-Za-z0-9_-]+$/D', $entry, $m) === 1) {
-                $skipped[] = \sprintf('entry %d (%s)', $i + 1, $m[1]);
+                $skipped[] = ['position' => $i + 1, 'version' => $m[1]];
                 continue;
             }
-            $raw = str_starts_with($entry, self::PRIVATE_PREFIX) && \strlen($entry) === \strlen(self::PRIVATE_PREFIX) + 43
-                ? self::decodeBase64url(substr($entry, \strlen(self::PRIVATE_PREFIX)))
-                : null;
-            if ($raw === null || \strlen($raw) !== self::KEY_LENGTH) {
+            try {
+                $raws[] = self::parsePrivateKeyEntry($entry);
+            } catch (Qf1Error) {
                 throw new Qf1Error(Qf1Error::KEYSET_INVALID, \sprintf('%s entry %d is not a qf1 private key', $name, $i + 1));
             }
-            $raws[] = $raw;
-        }
-        if ($skipped !== [] && $this->warn !== null) {
-            ($this->warn)(\sprintf('qf1: %s %s %s; skipped', $name, implode(', ', $skipped), \count($skipped) > 1 ? 'are a later key format' : 'is a later key format'));
         }
         $keys = [];
         foreach ($raws as $raw) {
@@ -178,9 +194,26 @@ final class Reader
             }
             $keys[$fp] = [$raw, $public];
         }
-        $this->cache[$name] = ['digest' => $digest, 'keys' => $keys];
 
-        return $keys;
+        return ['keys' => $keys, 'skipped' => $skipped];
+    }
+
+    /**
+     * One private key entry, "qf1-priv-" + 43 characters of canonical
+     * unpadded base64url (spec 4): the 32 raw key bytes.
+     *
+     * @throws Qf1Error invalid_key_entry; the message never quotes the entry
+     */
+    public static function parsePrivateKeyEntry(string $entry): string
+    {
+        $raw = str_starts_with($entry, self::PRIVATE_PREFIX) && \strlen($entry) === \strlen(self::PRIVATE_PREFIX) + 43
+            ? self::decodeBase64url(substr($entry, \strlen(self::PRIVATE_PREFIX)))
+            : null;
+        if ($raw === null || \strlen($raw) !== self::KEY_LENGTH) {
+            throw new Qf1Error(Qf1Error::INVALID_KEY_ENTRY, \sprintf('entry is not a qf1 private key (%d bytes; want qf1-priv- and 43 base64url characters)', \strlen($entry)));
+        }
+
+        return $raw;
     }
 
     /** Strict canonical unpadded base64url (spec 3.4). */

@@ -123,6 +123,35 @@ trait Getters
     }
 
     /**
+     * Whether a message at $desiredLevel (TRACE, DEBUG, INFO, WARN, ERROR or
+     * FATAL, any case) should be logged under the log level config
+     * $configKey, the full stored key such as "log-level.my-app". True when
+     * the config is missing or is not a level, so logging stays on. Never
+     * throws.
+     *
+     * @param array<string, array<string, mixed>>|null $context
+     */
+    public function shouldLog(string $configKey, string $desiredLevel, ?array $context = null): bool
+    {
+        return $this->engine()->shouldLog($configKey, $desiredLevel, $this->boundContext(), $context);
+    }
+
+    /**
+     * shouldLog() for a logger path, such as "MyApp::Auth" or a class name,
+     * on the config named by the loggerKey client option. The path, passed
+     * through verbatim, is the key of the "quonfig-sdk-logging" context, so
+     * one log level config can target loggers with its rules.
+     *
+     * @param array<string, array<string, mixed>>|null $context
+     *
+     * @throws \LogicException when the client has no loggerKey option
+     */
+    public function shouldLogPath(string $loggerPath, string $desiredLevel, ?array $context = null): bool
+    {
+        return $this->engine()->shouldLogPath($loggerPath, $desiredLevel, $this->boundContext(), $context);
+    }
+
+    /**
      * A request-scoped view of this client with $context layered over its
      * context. Do not keep it on a long-lived object.
      *

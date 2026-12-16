@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
 use Quonfig\Client;
 use Quonfig\Tests\Support\CapturingLogger;
+use Quonfig\Tests\Support\Itd;
 
 /**
  * Base class of the generated integration tests in this directory
@@ -135,16 +136,7 @@ abstract class IntegrationTestCase extends TestCase
     /** Absolute path of integration-test-data/data/integration-tests. */
     protected function dataDir(): string
     {
-        $override = getenv('QUONFIG_ITD_DIR');
-        $root = \is_string($override) && $override !== ''
-            ? $override
-            : \dirname(__DIR__, 3) . '/integration-test-data';
-        $dir = rtrim($root, '/') . '/data/integration-tests';
-        if (!is_dir($dir)) {
-            self::fail("integration-test-data corpus not found at {$dir}: check out quonfig/integration-test-data next to sdk-php, or set QUONFIG_ITD_DIR to a checkout");
-        }
-
-        return $dir;
+        return Itd::path('data/integration-tests');
     }
 
     /**
