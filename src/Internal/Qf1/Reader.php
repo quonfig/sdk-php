@@ -1,0 +1,199 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Quonfig\Internal\Qf1;
+
+/**
+ * The read side of qf1 secrets (project/plans/secrets-qf1-spec.md; port of
+ * sdk-go internal/qf1/qf1.go): parse "qf1:<KEYSET>:<FP>:<payload>", find the
+ * private key by (keyset, fingerprint) in the env var the keyset names, and
+ * decrypt with X25519 (sodium), HKDF-SHA256 and AES-256-GCM (openssl).
+ *
+ * Parsed keysets are cached per env var, keyed on a SHA-256 of its value.
+ * Plaintext is never cached.
+ *
+ * @internal
+ */
+final class Reader
+{
+    private const PRIVATE_PREFIX = 'qf1-priv-';
+    private const KEY_LENGTH = 32;
+    private const TAG_LENGTH = 16;
+    private const KEYSET_NAME = '/^QUONFIG_KEYSET(?:_[A-Z0-9]+)*$/D';
+    private const HKDF_INFO = 'quonfig.com/qf1/X25519';
+
+    /** @var array<string, array{digest: string, keys: array<string, array{string, string}>}> */
+    private array $cache = [];
+
+    /**
+     * @param \Closure(string): (string|false) $lookup env var name -> value, false when unset
+     * @param \Closure(string): void|null      $warn   receives the one warning for skipped future-format entries
+     */
+    public function __construct(
+        private readonly \Closure $lookup,
+        private readonly ?\Closure $warn = null,
+    ) {}
+
+    /** @throws Qf1Error */
+    public function decrypt(string $stored): string
+    {
+        [$keyset, $fp, $aad, $ephemeral, $sealed] = self::parse($stored);
+        if (!\function_exists('sodium_crypto_scalarmult') || !\function_exists('openssl_decrypt')) {
+            throw new Qf1Error(Qf1Error::UNSUPPORTED_PLATFORM, 'reading qf1 secrets needs the sodium and openssl PHP extensions');
+        }
+        $value = ($this->lookup)($keyset);
+        if ($value === false) {
+            throw new Qf1Error(Qf1Error::KEYSET_MISSING, "value is encrypted to {$keyset} fingerprint {$fp}; this runtime has no {$keyset}");
+        }
+        $keys = $this->keyset($keyset, $value);
+        if (!isset($keys[$fp])) {
+            $held = array_keys($keys);
+            sort($held, SORT_STRING);
+
+            throw new Qf1Error(Qf1Error::KEY_NOT_HELD, \sprintf('value is encrypted to %s fingerprint %s; this runtime holds %s fingerprints [%s]', $keyset, $fp, $keyset, implode(' ', $held)));
+        }
+        [$private, $public] = $keys[$fp];
+
+        try {
+            $shared = sodium_crypto_scalarmult($private, $ephemeral);
+        } catch (\SodiumException) {
+            // libsodium refuses an all-zero result (a small-order point).
+            $shared = str_repeat("\0", self::KEY_LENGTH);
+        }
+        if (sodium_compare($shared, str_repeat("\0", self::KEY_LENGTH)) === 0) {
+            throw new Qf1Error(Qf1Error::INVALID_EPHEMERAL_KEY, "X25519 shared secret for {$keyset} fingerprint {$fp} is all zero");
+        }
+        $okm = hash_hkdf('sha256', $shared, 44, self::HKDF_INFO, $ephemeral . $public);
+        $ciphertext = substr($sealed, 0, -self::TAG_LENGTH);
+        $tag = substr($sealed, -self::TAG_LENGTH);
+        $plain = openssl_decrypt($ciphertext, 'aes-256-gcm', substr($okm, 0, 32), OPENSSL_RAW_DATA, substr($okm, 32, 12), $tag, $aad);
+        if ($plain === false) {
+            throw new Qf1Error(Qf1Error::DECRYPT_FAILED, "authentication failed for {$keyset} fingerprint {$fp}");
+        }
+        if (preg_match('//u', $plain) !== 1) {
+            throw new Qf1Error(Qf1Error::DECRYPT_FAILED, "plaintext for {$keyset} fingerprint {$fp} is not valid UTF-8");
+        }
+
+        return $plain;
+    }
+
+    /**
+     * Spec 3.5, in order; the first failing step decides the class. Reads no
+     * environment.
+     *
+     * @return array{string, string, string, string, string} keyset, fingerprint, aad, ephemeral key, ciphertext||tag
+     *
+     * @throws Qf1Error
+     */
+    private static function parse(string $v): array
+    {
+        if (!str_starts_with($v, 'qf1:')) {
+            if (preg_match('/^qf[1-9][0-9]*:/', $v) === 1) {
+                throw new Qf1Error(Qf1Error::UNSUPPORTED_VERSION, 'value uses an unsupported qf version; this SDK reads qf1 only');
+            }
+
+            throw new Qf1Error(Qf1Error::MALFORMED, 'value is not a qf1 string');
+        }
+        $fields = explode(':', $v);
+        if (\count($fields) !== 4) {
+            throw new Qf1Error(Qf1Error::MALFORMED, \sprintf('value has %d colon-separated fields, want 4', \count($fields)));
+        }
+        [, $keyset, $fp, $payloadText] = $fields;
+        if (preg_match(self::KEYSET_NAME, $keyset) !== 1) {
+            // Never echo the field: it could hold a pasted key or plaintext.
+            throw new Qf1Error(Qf1Error::INVALID_KEYSET_NAME, \sprintf('keyset field is not a valid keyset name (%d bytes; names match ^QUONFIG_KEYSET(_[A-Z0-9]+)*$)', \strlen($keyset)));
+        }
+        if (preg_match('/^[0-9a-f]{8}$/D', $fp) !== 1) {
+            throw new Qf1Error(Qf1Error::MALFORMED, 'fingerprint field is not 8 lowercase hex characters');
+        }
+        $payload = self::decodeBase64url($payloadText);
+        if ($payload === null) {
+            throw new Qf1Error(Qf1Error::MALFORMED, 'payload is not canonical unpadded base64url');
+        }
+        if (\strlen($payload) < self::KEY_LENGTH + self::TAG_LENGTH) {
+            throw new Qf1Error(Qf1Error::MALFORMED, \sprintf('payload is %d bytes, want at least %d', \strlen($payload), self::KEY_LENGTH + self::TAG_LENGTH));
+        }
+        if ((\ord($payload[self::KEY_LENGTH - 1]) & 0x80) !== 0) {
+            throw new Qf1Error(Qf1Error::MALFORMED, 'ephemeral key has its top bit set');
+        }
+
+        return [$keyset, $fp, "qf1:{$keyset}:{$fp}:", substr($payload, 0, self::KEY_LENGTH), substr($payload, self::KEY_LENGTH)];
+    }
+
+    /**
+     * The parsed keyset (spec 6.2): fingerprint -> [private, public].
+     *
+     * @return array<string, array{string, string}>
+     *
+     * @throws Qf1Error
+     */
+    private function keyset(string $name, string $value): array
+    {
+        $digest = hash('sha256', $value, true);
+        if (isset($this->cache[$name]) && hash_equals($this->cache[$name]['digest'], $digest)) {
+            return $this->cache[$name]['keys'];
+        }
+        $entries = [];
+        foreach (explode(',', $value) as $piece) {
+            // Spec 6.2: trim only space, tab, CR and LF.
+            $piece = trim($piece, " \t\r\n");
+            if ($piece !== '') {
+                $entries[] = $piece;
+            }
+        }
+        if ($entries === []) {
+            throw new Qf1Error(Qf1Error::KEYSET_MISSING, "value is encrypted to {$name}; {$name} is set but holds no keys");
+        }
+        // Every entry's format is checked before any key is derived. A later
+        // format (qf2-priv-... and up) is skipped, not an error.
+        $raws = [];
+        $skipped = [];
+        foreach ($entries as $i => $entry) {
+            if (preg_match('/^(qf(?:[2-9]|[1-9][0-9]+))-priv-[A-Za-z0-9_-]+$/D', $entry, $m) === 1) {
+                $skipped[] = \sprintf('entry %d (%s)', $i + 1, $m[1]);
+                continue;
+            }
+            $raw = str_starts_with($entry, self::PRIVATE_PREFIX) && \strlen($entry) === \strlen(self::PRIVATE_PREFIX) + 43
+                ? self::decodeBase64url(substr($entry, \strlen(self::PRIVATE_PREFIX)))
+                : null;
+            if ($raw === null || \strlen($raw) !== self::KEY_LENGTH) {
+                throw new Qf1Error(Qf1Error::KEYSET_INVALID, \sprintf('%s entry %d is not a qf1 private key', $name, $i + 1));
+            }
+            $raws[] = $raw;
+        }
+        if ($skipped !== [] && $this->warn !== null) {
+            ($this->warn)(\sprintf('qf1: %s %s %s; skipped', $name, implode(', ', $skipped), \count($skipped) > 1 ? 'are a later key format' : 'is a later key format'));
+        }
+        $keys = [];
+        foreach ($raws as $raw) {
+            $public = sodium_crypto_scalarmult_base($raw);
+            $fp = bin2hex(substr(hash('sha256', $public, true), 0, 4));
+            if (isset($keys[$fp])) {
+                if (hash_equals($keys[$fp][1], $public)) {
+                    continue;
+                }
+
+                throw new Qf1Error(Qf1Error::KEYSET_INVALID, "{$name} holds two different keys with fingerprint {$fp}");
+            }
+            $keys[$fp] = [$raw, $public];
+        }
+        $this->cache[$name] = ['digest' => $digest, 'keys' => $keys];
+
+        return $keys;
+    }
+
+    /** Strict canonical unpadded base64url (spec 3.4). */
+    private static function decodeBase64url(string $s): ?string
+    {
+        if ($s === '' || preg_match('/^[A-Za-z0-9_-]+$/D', $s) !== 1 || \strlen($s) % 4 === 1) {
+            return null;
+        }
+        $b = base64_decode(strtr($s, '-_', '+/'), true);
+        if ($b === false || rtrim(strtr(base64_encode($b), '+/', '-_'), '=') !== $s) {
+            return null;
+        }
+
+        return $b;
+    }
+}
