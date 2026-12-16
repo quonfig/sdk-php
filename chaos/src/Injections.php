@@ -28,23 +28,23 @@ final class Injections
         $steps = [];
         foreach ($events as $ev) {
             $inj = \is_array($ev) ? ($ev['inject'] ?? null) : null;
-            if (!\is_array($inj)) {
+            if (!\is_array($ev) || !\is_array($inj)) {
                 throw new InvalidExpectation('failover chaos: unhandled event ' . json_encode($ev) . ' (the failover rig only applies self-clearing inject aliases)');
             }
             $at = \is_int($ev['at_ms'] ?? null) ? $ev['at_ms'] : 0;
             $name = \is_string($inj['name'] ?? null) ? $inj['name'] : 'primary_fault';
             $label = json_encode($inj, JSON_UNESCAPED_SLASHES) ?: $name;
             $pre = $at <= 0;
-            if (\is_int($ms = $inj['primary_refused_ms'] ?? null)) {
+            if (($ms = self::ms($inj, 'primary_refused_ms')) !== null) {
                 $steps[] = new InjectStep($at, 'http', 'disable', null, $pre, $label);
                 $steps[] = new InjectStep($at + $ms, 'http', 'enable', null, false, "restore {$name}");
-            } elseif (\is_int($ms = $inj['primary_hang_ms'] ?? null)) {
+            } elseif (($ms = self::ms($inj, 'primary_hang_ms')) !== null) {
                 $steps[] = new InjectStep($at, 'http', 'add_toxic', ['name' => $name, 'type' => 'timeout', 'stream' => 'downstream', 'attributes' => ['timeout' => $ms]], $pre, $label);
                 $steps[] = new InjectStep($at + $ms, 'http', 'remove_toxic', ['name' => $name], false, "restore {$name}");
-            } elseif (\is_int($ms = $inj['primary_latency_ms'] ?? null)) {
+            } elseif (($ms = self::ms($inj, 'primary_latency_ms')) !== null) {
                 $steps[] = new InjectStep($at, 'http', 'add_toxic', ['name' => $name, 'type' => 'latency', 'stream' => 'downstream', 'attributes' => ['latency' => $ms]], $pre, $label);
                 $steps[] = new InjectStep($at + $ms, 'http', 'remove_toxic', ['name' => $name], false, "restore {$name}");
-            } elseif (\is_int($ms = $inj['sse_down_ms'] ?? null)) {
+            } elseif (($ms = self::ms($inj, 'sse_down_ms')) !== null) {
                 $steps[] = new InjectStep($at, 'sse', 'disable', null, $pre, $label);
                 $steps[] = new InjectStep($at + $ms, 'sse', 'enable', null, false, "restore {$name}");
             } else {
@@ -55,5 +55,13 @@ final class Injections
         usort($steps, static fn(InjectStep $a, InjectStep $b): int => $a->atMs <=> $b->atMs);
 
         return $steps;
+    }
+
+    /** @param array<mixed> $inject */
+    private static function ms(array $inject, string $key): ?int
+    {
+        $v = $inject[$key] ?? null;
+
+        return \is_int($v) ? $v : null;
     }
 }
