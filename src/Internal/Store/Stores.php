@@ -60,14 +60,17 @@ final class Stores
         if ($storePath !== null) {
             $primary = new FileStore($storePath, $id);
             $why = $primary->probe();
+            $dir = $primary->dir;
             $backing = $apcu ?? $temp();
         } elseif ($apcu !== null) {
             $primary = $apcu;
             $why = null;
+            $dir = '';
             $backing = $temp();
         } else {
             $primary = self::tempFileStore($tempBase ?? sys_get_temp_dir(), $id);
             $why = $primary->probe();
+            $dir = $primary->dir;
             $backing = null;
         }
 
@@ -79,7 +82,6 @@ final class Stores
             // snapshot for this process (long-lived workers) only.
             return new FallbackStore($primary, new MemoryStore($id), $logger);
         }
-        $dir = $primary->dir;
         if (!isset(self::$reported[$dir])) {
             self::$reported[$dir] = true;
             $logger->error(\sprintf(
