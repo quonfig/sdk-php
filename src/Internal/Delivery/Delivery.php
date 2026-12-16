@@ -17,8 +17,8 @@ use Quonfig\Internal\Store\StoreRecord;
 /**
  * Delivery mode on a shared-nothing runtime: obtain a snapshot from the
  * host's shared store, or, on a cold host, run the init loop; refresh a
- * stale snapshot after the response. One class for the request path, the
- * refresher and the CLI (plan sections 1, 3 and 6).
+ * stale snapshot after the response. One class for the request path and
+ * long-lived workers (plan sections 1, 3 and 6).
  *
  * Init loop (sdk-go init.go): hedged attempts with backoff 0.5s, 1s, 2s, ...
  * (x[0.8, 1.2], capped at 30s) until initTimeout; initTimeout <= 0 is one
@@ -124,7 +124,6 @@ final class Delivery
             if ($beforeFetch !== null) {
                 $beforeFetch();
             }
-            $this->warnStaleRefresher($record);
 
             return $this->refreshCycle($record);
         } finally {
@@ -152,45 +151,10 @@ final class Delivery
         }
     }
 
-    /**
-     * Mark this host's store as kept fresh by `quonfig refresh`, which runs
-     * every $interval seconds: until the heartbeat is 3x that old, requests
-     * never fetch (plan section 1, refresher mode).
-     */
-    public function heartbeat(float $interval): void
-    {
-        $deadline = $this->clock->now() + $this->config->lockWait;
-        while (!$this->store->tryLock()) {
-            if ($this->clock->now() >= $deadline) {
-                return;
-            }
-            $this->clock->sleep(self::LOCK_POLL);
-        }
-        try {
-            $record = $this->store->load() ?? new StoreRecord();
-            $record->refresherHeartbeatAt = $this->clock->now();
-            $record->refresherInterval = $interval;
-            $this->persist($record);
-        } finally {
-            $this->store->unlock();
-        }
-    }
-
-    /** Whether a refresher keeps this store fresh (its heartbeat is under 3x its interval old). */
-    private function refresherAlive(StoreRecord $record): bool
-    {
-        return $record->refresherHeartbeatAt !== null
-            && $record->refresherInterval !== null
-            && $this->clock->now() - $record->refresherHeartbeatAt < 3 * $record->refresherInterval;
-    }
-
     private function due(StoreRecord $record): bool
     {
         $now = $this->clock->now();
         if ($record->failure !== null && $record->failure->nextAttemptAt > $now) {
-            return false;
-        }
-        if ($record->envelope !== null && $this->refresherAlive($record)) {
             return false;
         }
 
@@ -477,22 +441,6 @@ final class Delivery
         }
 
         return $record;
-    }
-
-    /** One WARN when requests take refreshing back from a refresher that stopped. */
-    private function warnStaleRefresher(StoreRecord $record): void
-    {
-        $hb = $record->refresherHeartbeatAt;
-        if ($hb === null || ($record->refresherStaleWarnedAt !== null && $record->refresherStaleWarnedAt >= $hb)) {
-            return;
-        }
-        $record->refresherStaleWarnedAt = $this->clock->now();
-        $this->persist($record);
-        $this->logger->warning(\sprintf(
-            '[quonfig] `quonfig refresh` last ran %s ago (it said every %s); requests are refreshing config themselves until it runs again. Check its cron job or loop.',
-            self::seconds($this->clock->now() - $hb),
-            self::seconds((float) $record->refresherInterval),
-        ));
     }
 
     private function warnIfStale(StoreRecord $record): void

@@ -17,16 +17,23 @@ declare(strict_types=1);
 // So the append is worker time after the response, not user latency.
 //
 // Gate: every evaluation recorded arrives (at most 0.1% missing), and the
-// append's p99 <= 100ms, a bound on post-response worker time that catches
-// a return to lock-serialized merging (one shared window under a global
-// lock measured p99 206ms here). Exits 1 when the gate is missed, 0
-// otherwise (and when APCu or pcntl is unavailable).
+// append's p50 <= 1ms. The median is what catches a return to
+// lock-serialized merging: one shared window under a global lock measured
+// p50 58ms here, while the lock-free ring measures 0.01-0.04ms. Exits 1
+// when the gate is missed, 0 otherwise (and when APCu or pcntl is
+// unavailable).
+//
+// The p95 and p99 are printed, not gated. The bench runs 200 processes on
+// a 4-CPU runner, so a process descheduled while it holds APCu's
+// cache-wide lock stalls the others for a scheduler slice: the same code
+// measured an append p99 of 4ms and of 260ms in back-to-back CI runs, and
+// 2-73ms in five local runs at 2 CPUs. A p99 gate there measures runner
+// load, not the design. On FPM the append runs after the response, so
+// that tail is worker time, never user latency.
 //
 // The append is printed beside a control: a window of the same shape
-// serialized and read back in process memory, with no APCu. On the 4-CPU
-// CI runner the control's p99 stays under 0.2ms while the append's p99
-// runs 4-51ms: the tail is APCu's cache-wide lock, contended by the other
-// workers' appends and the compaction.
+// serialized and read back in process memory, with no APCu, whose p99
+// stays under 0.2ms.
 //
 //   php -d apc.enable_cli=1 bench/telemetry-contention.php [workers=200] [requests=50]
 
@@ -169,6 +176,6 @@ $sma = apcu_sma_info(true);
 printf("  evaluations recorded %d, delivered %d (%.3f%% missing); windows lost %d\n", $expected, $delivered, 100 * $missing, $lost);
 printf("  APCu: %d expunges, %.1f of %.1f MiB free\n", $apcu['expunges'] ?? -1, ($sma['avail_mem'] ?? 0) / 1048576, (($sma['num_seg'] ?? 0) * ($sma['seg_size'] ?? 0)) / 1048576);
 
-$ok = $n === $workers * $requests && $pct($append, 0.99) <= 100.0 && $missing <= 0.001;
-echo $ok ? "  PASS (<= 0.1% missing, append p99 <= 100ms after the response)\n" : "  FAIL: the budget is <= 0.1% of evaluations missing and append p99 <= 100ms\n";
+$ok = $n === $workers * $requests && $pct($append, 0.50) <= 1.0 && $missing <= 0.001;
+echo $ok ? "  PASS (<= 0.1% missing, append p50 <= 1ms)\n" : "  FAIL: the budget is <= 0.1% of evaluations missing and append p50 <= 1ms\n";
 exit($ok ? 0 : 1);

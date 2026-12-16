@@ -71,7 +71,7 @@ use Quonfig\Internal\Telemetry\TelemetryFactory;
  *   - snapshotTtl (ms, default 15000): snapshot age that triggers a
  *     refresh after the response.
  *   - storePath: a directory for the shared snapshot file, instead of APCu
- *     or the temp directory. Share it with `vendor/bin/quonfig refresh`.
+ *     or the temp directory.
  *   - lockWait (ms, default 1000): how long a cold request waits for
  *     another process's fetch before applying onInitFailure.
  *   - staleWarnAfter (ms, default 600000): no successful refresh for this
@@ -342,8 +342,8 @@ final class Client
 
     /**
      * Fetch config now (delivery mode; a no-op in datadir mode) and serve
-     * what the store holds after. For long-lived workers and the refresh
-     * command; a request never needs it. Never throws: a failed refresh
+     * what the store holds after. For long-lived workers; a request never
+     * needs it. Never throws: a failed refresh
      * keeps the current config.
      */
     public function refresh(): void

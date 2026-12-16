@@ -120,8 +120,8 @@ jobs:
 
       # Shutdown contention of the FPM telemetry window (plan D10, T2): 200
       # forked workers sharing one APCu segment. Gates <= 0.1% of recorded
-      # evaluations missing, and the append's p99 <= 100ms (it runs after
-      # the response on FPM; the bound catches lock-serialized merging).
+      # evaluations missing, and the append's p50 <= 1ms (catches
+      # lock-serialized merging; p95/p99 are printed, see the bench header).
       - name: Telemetry contention bench
         if: matrix.dependencies == 'highest'
         run: php bench/telemetry-contention.php 200 50

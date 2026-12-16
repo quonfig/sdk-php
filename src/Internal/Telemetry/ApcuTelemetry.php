@@ -302,7 +302,7 @@ final class ApcuTelemetry extends Telemetry
         }
     }
 
-    /** Windows lost on this host so far (for the bench and doctor). */
+    /** Windows lost on this host so far (for the bench). */
     public function lostWindows(): int
     {
         $lost = apcu_fetch($this->key('lost'));

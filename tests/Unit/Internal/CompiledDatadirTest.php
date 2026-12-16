@@ -120,17 +120,6 @@ final class CompiledDatadirTest extends TestCase
         self::assertStringContainsString('uncommitted edits', $infos[0]['message']);
     }
 
-    public function testDoctorSaysHowTheDatadirIsCached(): void
-    {
-        $checks = static fn(array $report): array => array_column($report['checks'], null, 'check');
-        $plain = $checks(\Quonfig\Doctor::report(['dataDir' => $this->dir, 'sdkKey' => '']));
-        self::assertStringContainsString('content hash', $plain['datadir']['detail']);
-        $this->git(self::SHA_A);
-        $git = $checks(\Quonfig\Doctor::report(['dataDir' => $this->dir, 'sdkKey' => '']));
-        self::assertSame('info', $git['datadir']['status']);
-        self::assertStringContainsString('uncommitted edits', $git['datadir']['detail']);
-    }
-
     public function testExportedWorkspaceIsRecompiledWhenContentChanges(): void
     {
         self::assertSame('hello', self::value($this->load(), 'greeting'));

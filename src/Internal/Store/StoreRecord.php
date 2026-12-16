@@ -36,15 +36,6 @@ final class StoreRecord
     /** 200s the generation guard accepted into this store. */
     public int $installCount = 0;
 
-    /** Set by each `quonfig refresh` run; null in lazy mode. */
-    public ?float $refresherHeartbeatAt = null;
-
-    /** The interval (seconds) the refresher said it runs at. */
-    public ?float $refresherInterval = null;
-
-    /** When requests took refreshing back from a stale refresher (its WARN). */
-    public ?float $refresherStaleWarnedAt = null;
-
     public ?FailureRecord $failure = null;
 
     /** When the last staleness WARN was logged. */

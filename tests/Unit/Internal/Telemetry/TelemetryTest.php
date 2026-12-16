@@ -319,13 +319,52 @@ final class TelemetryTest extends TestCase
         self::assertSame(['c', 'd'], $users);
     }
 
-    public function testApcuAuthFailureTurnsTelemetryOffForEveryProcessForAnHour(): void
+    public function testApcuRetryAfterHoldsSendingForEveryProcessUntilItEnds(): void
     {
         if (!ApcuStore::available()) {
             self::markTestSkipped('needs APCu with apc.enable_cli=1 (CI enables it)');
         }
         $store = 'tel-' . bin2hex(random_bytes(6));
-        $poster = new FakePoster([[401, '', '']]);
+        $poster = new FakePoster([[503, '120', ''], [202, '', '']]);
+        $request = function (string $user) use ($store, $poster): ApcuTelemetry {
+            $t = $this->apcuRequest($store, $poster);
+            $t->recordContext(self::ctx($user));
+
+            return $t;
+        };
+        $request('a')->close();
+        $this->clock->advance(60);
+        $request('b')->close();
+        self::assertCount(1, $poster->posts, 'the due window was sent, and got 503 + Retry-After: 120');
+
+        // Past the 30s resend floor but inside Retry-After: another process
+        // holds off too, even on a forced flush.
+        $this->clock->advance(60);
+        $request('c')->flush();
+        self::assertCount(1, $poster->posts, 'Retry-After holds for every process on the host');
+
+        $this->clock->advance(61);
+        $request('d')->close();
+        self::assertGreaterThanOrEqual(2, \count($poster->posts), 'sending resumes once Retry-After has passed');
+        self::assertSame($poster->posts[0]['body'], $poster->posts[1]['body'], 'the batch that got the 503 is resent first, byte-for-byte');
+    }
+
+    /** @return iterable<string, array{int}> */
+    public static function disablingStatuses(): iterable
+    {
+        yield '401' => [401];
+        yield '403' => [403];
+        yield '404' => [404];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('disablingStatuses')]
+    public function testApcuAuthFailureTurnsTelemetryOffForEveryProcessForAnHour(int $status): void
+    {
+        if (!ApcuStore::available()) {
+            self::markTestSkipped('needs APCu with apc.enable_cli=1 (CI enables it)');
+        }
+        $store = 'tel-' . bin2hex(random_bytes(6));
+        $poster = new FakePoster([[$status, '', '']]);
         $a = $this->apcuRequest($store, $poster);
         $a->recordContext(self::ctx('a'));
         $a->close();
