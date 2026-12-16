@@ -2,3 +2,5 @@ parameters:
     level: max
     paths:
         - src
+        # The failover-chaos harness (qfg-mbxe1.4); not shipped, same bar.
+        - chaos
