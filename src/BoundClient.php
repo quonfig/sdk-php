@@ -15,15 +15,19 @@ final class BoundClient
 {
     use Getters;
 
-    /** @internal create with Client::withContext() */
+    /**
+     * @internal create with Client::withContext()
+     *
+     * @param \Closure(): Engine $engine the client's current snapshot
+     */
     public function __construct(
-        private readonly Engine $engine,
+        private readonly \Closure $engine,
         private readonly ContextSet $context,
     ) {}
 
     private function engine(): Engine
     {
-        return $this->engine;
+        return ($this->engine)();
     }
 
     private function boundContext(): ContextSet

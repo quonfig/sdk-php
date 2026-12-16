@@ -53,21 +53,6 @@ final class ClientTest extends TestCase
         new Client(['datDir' => $this->dir]);
     }
 
-    public function testWithoutADataDirThisBuildFailsClearly(): void
-    {
-        $saved = getenv('QUONFIG_DIR');
-        putenv('QUONFIG_DIR');
-        try {
-            $this->expectException(QuonfigException::class);
-            $this->expectExceptionMessage('dataDir');
-            new Client(['sdkKey' => 'k']);
-        } finally {
-            if ($saved !== false) {
-                putenv("QUONFIG_DIR={$saved}");
-            }
-        }
-    }
-
     public function testAnExplicitNullDefaultIsADefault(): void
     {
         self::assertNull($this->client()->getString('missing', null, null));

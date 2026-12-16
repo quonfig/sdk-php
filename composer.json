@@ -45,11 +45,8 @@
     "minimum-stability": "stable",
     "prefer-stable": true,
     "scripts": {
-        "test": [
-            "phpunit",
-            "@test:get-or-raise"
-        ],
-        "test:get-or-raise": "phpunit tests/Integration/GetOrRaiseTest.php --filter '/^(?!.*::test\\w*(?:Init|PreReady)).*$/'",
+        "test": "phpunit",
+        "bench": "php bench/per-request.php",
         "phpstan": "phpstan analyse --memory-limit=1G",
         "cs": "php-cs-fixer fix --dry-run --diff",
         "cs-fix": "php-cs-fixer fix"

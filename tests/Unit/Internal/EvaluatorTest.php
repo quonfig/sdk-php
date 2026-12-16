@@ -17,7 +17,7 @@ final class EvaluatorTest extends TestCase
     /** @param list<array<string, mixed>> $configs */
     private static function configs(array $configs): array
     {
-        return ConfigEnvelope::fromJson(json_encode(['configs' => $configs, 'meta' => ['version' => 'v']], JSON_THROW_ON_ERROR), new CapturingLogger())->configs;
+        return iterator_to_array(ConfigEnvelope::fromJson(json_encode(['configs' => $configs, 'meta' => ['version' => 'v']], JSON_THROW_ON_ERROR), new CapturingLogger())->configs->getIterator());
     }
 
     private static function flag(string $key, array $criteria, bool $then = true, string $type = 'feature_flag'): array

@@ -159,7 +159,7 @@ trait Getters
      */
     public function withContext(array $context): BoundClient
     {
-        return new BoundClient($this->engine(), $this->boundContext()->mergedWith(ContextSet::from($context)));
+        return new BoundClient(fn(): Engine => $this->engine(), $this->boundContext()->mergedWith(ContextSet::from($context)));
     }
 
     /**

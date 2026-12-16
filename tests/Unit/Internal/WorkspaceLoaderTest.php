@@ -91,7 +91,7 @@ final class WorkspaceLoaderTest extends TestCase
 
         $env = WorkspaceLoader::load($this->dir, 'Production', new CapturingLogger());
 
-        self::assertSame(['a'], array_keys($env->configs));
+        self::assertSame(['a'], $env->configs->keys());
     }
 
     public function testABrokenFileIsSkippedWithAWarn(): void
@@ -103,7 +103,7 @@ final class WorkspaceLoaderTest extends TestCase
 
         $env = WorkspaceLoader::load($this->dir, 'Production', $logger);
 
-        self::assertSame(['a'], array_keys($env->configs));
+        self::assertSame(['a'], $env->configs->keys());
         self::assertCount(1, $logger->records);
         self::assertStringContainsString('broken.json', $logger->records[0]['message']);
         self::assertStringContainsString('nokey.json', $logger->records[0]['message']);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Quonfig\Internal\Evaluator;
 
 use Quonfig\Internal\Envelope\Config;
+use Quonfig\Internal\Envelope\ConfigIndex;
 use Quonfig\Internal\Envelope\Rule;
 use Quonfig\Internal\Envelope\ValueType;
 use Quonfig\Internal\Envelope\WeightedValues;
@@ -25,14 +26,17 @@ final class Evaluator
     /** @var \Closure(): float */
     private readonly \Closure $random;
 
+    private readonly ConfigIndex $configs;
+
     /**
-     * @param array<string, Config> $configs every config of the snapshot, for segment lookups
+     * @param array<string, Config>|ConfigIndex $configs every config of the snapshot, for segment lookups
      * @param (\Closure(): float)|null $random [0, 1) source for splits with no hash property
      */
     public function __construct(
-        private readonly array $configs,
+        array|ConfigIndex $configs,
         ?\Closure $random = null,
     ) {
+        $this->configs = $configs instanceof ConfigIndex ? $configs : new ConfigIndex($configs);
         $this->random = $random ?? static fn(): float => mt_rand() / (mt_getrandmax() + 1);
     }
 
@@ -97,11 +101,15 @@ final class Evaluator
         $segment = function (string $segmentKey) use ($config, $context, $segPath): array {
             // A reference back to any config on the current path is a cycle:
             // treat it like a missing segment.
-            if ($segmentKey === $config->key || \in_array($segmentKey, $segPath, true) || !isset($this->configs[$segmentKey])) {
+            if ($segmentKey === $config->key || \in_array($segmentKey, $segPath, true) || !$this->configs->has($segmentKey)) {
                 return [false, false];
             }
             // Segments have no environment rows: default rules only.
-            $match = $this->evaluateConfig($this->configs[$segmentKey], $context, [...$segPath, $config->key], false);
+            $segmentConfig = $this->configs->get($segmentKey);
+            if ($segmentConfig === null) {
+                return [false, false];
+            }
+            $match = $this->evaluateConfig($segmentConfig, $context, [...$segPath, $config->key], false);
             if ($match === null) {
                 return [false, false];
             }

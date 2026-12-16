@@ -56,18 +56,31 @@ final class Engine
 
     private const LOG_LEVEL_ORDER = ['TRACE' => 0, 'DEBUG' => 1, 'INFO' => 2, 'WARN' => 3, 'ERROR' => 4, 'FATAL' => 5];
 
-    /** @param 'error'|'warn'|'ignore' $onNoDefault */
+    private readonly ConfigEnvelope $envelope;
+
+    /** False on a client with no config yet (onInitFailure "continue"). */
+    public readonly bool $ready;
+
+    /**
+     * @param ConfigEnvelope|null      $envelope null: no config yet; reads answer as an empty store
+     * @param 'error'|'warn'|'ignore' $onNoDefault
+     */
     public function __construct(
-        private readonly ConfigEnvelope $envelope,
+        ?ConfigEnvelope $envelope,
         public readonly ContextSet $globalContext,
         private readonly string $onNoDefault,
         private readonly LoggerInterface $logger,
         private readonly ?string $loggerKey = null,
     ) {
-        $this->evaluator = new Evaluator($envelope->configs);
+        $this->ready = $envelope !== null;
+        $this->envelope = $envelope ?? new ConfigEnvelope([], new Envelope\Meta('', '', '', 0));
+        $this->evaluator = new Evaluator($this->envelope->configs);
+        // Static closures: no Engine <-> Resolver cycle, so a snapshot is
+        // freed as soon as its client is, without waiting for the GC.
+        $logger = $this->logger;
         $this->resolver = new Resolver(new Reader(
             static fn(string $name): string|false => getenv($name),
-            fn(string $msg) => $this->logger->warning('[quonfig] ' . $msg),
+            static fn(string $msg) => $logger->warning('[quonfig] ' . $msg),
         ));
     }
 
@@ -150,8 +163,11 @@ final class Engine
      */
     public function evaluateDetails(string $key, ContextSet $bound, ?array $context): EvaluationDetails
     {
+        if (!$this->ready) {
+            return new EvaluationDetails(null, 'ERROR', 'PROVIDER_NOT_READY', "no value found for key \"{$key}\": the client has no config yet (onInitFailure continue)");
+        }
         try {
-            $config = $this->envelope->configs[$key] ?? null;
+            $config = $this->envelope->configs->get($key);
             if ($config === null) {
                 return new EvaluationDetails(null, 'ERROR', 'FLAG_NOT_FOUND', "no value found for key \"{$key}\"");
             }
@@ -229,7 +245,7 @@ final class Engine
     /** @return list<string> */
     public function keys(): array
     {
-        return array_map('strval', array_keys($this->envelope->configs));
+        return $this->envelope->configs->keys();
     }
 
     /** @param array<mixed>|null $context */
@@ -255,7 +271,7 @@ final class Engine
      */
     private function resolveForRead(string $key, ContextSet $context): ?Value
     {
-        $config = $this->envelope->configs[$key] ?? null;
+        $config = $this->envelope->configs->get($key);
         if ($config === null) {
             return null;
         }
@@ -269,7 +285,7 @@ final class Engine
 
     private function match(string $key, ContextSet $context): ?EvalMatch
     {
-        $config = $this->envelope->configs[$key];
+        $config = $this->envelope->configs->get($key) ?? throw new \LogicException("config {$key} vanished");
         $match = $this->evaluator->evaluate($config, $context);
         if ($match?->missingHashProperty !== null && $config->type !== ConfigType::LogLevel && !isset($this->hashWarned[$key])) {
             $this->hashWarned[$key] = true;
