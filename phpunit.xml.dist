@@ -19,10 +19,6 @@
             tests/Integration is generated and committed, but a suite runs here
             only once the SDK makes it green (plan 2026-12-15-sdk-php.md section
             8, "Suite to phase"). Not run yet:
-              GetOrRaiseTest.php           its non-init cases run as their own CI
-                                           step (`composer test:get-or-raise`);
-                                           the init cases need P5c (qfg-mbxe1 .3i)
-              DeliveryEnvironmentTest.php  P5c, delivery mode (qfg-mbxe1 .3i)
               PostTest.php                 P7, telemetry (qfg-mbxe1 .3k)
               TelemetryTest.php            P7, telemetry (qfg-mbxe1 .3k)
         -->
@@ -36,6 +32,8 @@
             <file>tests/Integration/DatadirEnvironmentTest.php</file>
             <file>tests/Integration/DatadirValueTypeTest.php</file>
             <file>tests/Integration/DevOverridesTest.php</file>
+            <file>tests/Integration/GetOrRaiseTest.php</file>
+            <file>tests/Integration/DeliveryEnvironmentTest.php</file>
         </testsuite>
     </testsuites>
     <source>

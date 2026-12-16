@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
 use Quonfig\Client;
 use Quonfig\Tests\Support\CapturingLogger;
+use Quonfig\Tests\Support\HttpStub;
 use Quonfig\Tests\Support\Itd;
 
 /**
@@ -25,9 +26,11 @@ use Quonfig\Tests\Support\Itd;
  * directory named by QUONFIG_ITD_DIR (the root of an integration-test-data
  * checkout) when that is set.
  *
- * Helpers for suites that later PRs add (initFailureClient,
- * startDeliveryServer, startTelemetryClient, assertTelemetryPost) land with
- * those suites; see the excluded files in phpunit.xml.dist.
+ * Delivery-mode helpers (initFailureClient, startDeliveryServer) stand up
+ * local `php -S` servers (tests/Support/HttpStub.php). Every delivery client
+ * gets its own storePath, so no snapshot or failure record leaks between
+ * cases. Telemetry helpers (startTelemetryClient, assertTelemetryPost) land
+ * with the telemetry suites; see the excluded files in phpunit.xml.dist.
  */
 abstract class IntegrationTestCase extends TestCase
 {
@@ -47,7 +50,15 @@ abstract class IntegrationTestCase extends TestCase
         // failure), and featureIsOn on such a key: warned once per key
         // (typed-getter contract, qfg-zvyy).
         '/^\[quonfig\] read of ".*" returned no value: /',
+        // Delivery mode with an environment pin: the SDK key decides the
+        // environment, so the pin is ignored with a WARN (sdk-go NewClient).
+        '/^\[quonfig\] environment ".*" was set but the client is in delivery \(SDK-key\) mode/',
+        // A single explicit API URL has no secondary to fail over to.
+        '/^\[quonfig\] explicit apiUrls disables automatic failover to the secondary/',
     ];
+
+    /** The SDK key of every delivery client the harness builds. */
+    private const TEST_SDK_KEY = 'qfg-itd-test-sdk-key';
 
     /**
      * Env vars every case starts with, as in sdk-ruby's test_helpers.rb and
@@ -73,6 +84,11 @@ abstract class IntegrationTestCase extends TestCase
 
     private bool $anyLogs = false;
 
+    /** @var list<HttpStub> */
+    private array $stubs = [];
+
+    private ?string $storePath = null;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -83,6 +99,19 @@ abstract class IntegrationTestCase extends TestCase
 
     protected function tearDown(): void
     {
+        foreach ($this->stubs as $stub) {
+            $stub->stop();
+        }
+        $this->stubs = [];
+        if ($this->storePath !== null) {
+            foreach (glob($this->storePath . '/{,.}*', GLOB_BRACE) ?: [] as $f) {
+                if (is_file($f)) {
+                    @unlink($f);
+                }
+            }
+            @rmdir($this->storePath);
+            $this->storePath = null;
+        }
         foreach ($this->savedEnv as $name => $value) {
             putenv($value === false ? $name : "{$name}={$value}");
         }
@@ -119,9 +148,8 @@ abstract class IntegrationTestCase extends TestCase
     }
 
     /**
-     * `new Client($options)` plus only test isolation: the capturing logger
-     * and telemetry off unless $options sets it. (A per-test storePath joins
-     * this when the snapshot store lands.)
+     * `new Client($options)` plus only test isolation: the capturing logger,
+     * a per-test storePath, and telemetry off unless $options sets it.
      *
      * @param array<string, mixed> $options
      */
@@ -130,7 +158,72 @@ abstract class IntegrationTestCase extends TestCase
         return new Client(array_merge([
             'logger' => $this->logger,
             'telemetry' => false,
+            'storePath' => $this->storePath(),
         ], $options));
+    }
+
+    /**
+     * Build a delivery client whose init is expected to struggle, and time
+     * the constructor, which is the init call (plan D9).
+     *
+     * @param list<string> $apiUrls     verbatim legs; with $apiStatuses, '' for each local leg
+     * @param list<int>    $apiStatuses one local leg per entry answering that status; 0 = $apiUrls[$i]
+     * @param array<string, mixed> $options
+     *
+     * @return array{?Client, ?\Throwable, float}
+     */
+    protected function initFailureClient(?string $onInitFailure, array $apiUrls, array $apiStatuses, ?string $apiBody, int $initTimeoutMs, array $options = []): array
+    {
+        $legs = $apiUrls;
+        if ($apiStatuses !== []) {
+            $legs = [];
+            foreach ($apiStatuses as $i => $status) {
+                if ($status === 0) {
+                    $legs[] = $apiUrls[$i];
+                    continue;
+                }
+                $stub = HttpStub::always($status, $apiBody ?? '');
+                $this->stubs[] = $stub;
+                $legs[] = $stub->url();
+            }
+        }
+        $opts = ['sdkKey' => self::TEST_SDK_KEY, 'apiUrls' => $legs, 'initTimeout' => $initTimeoutMs];
+        if ($onInitFailure !== null) {
+            $opts['onInitFailure'] = $onInitFailure;
+        }
+        $start = hrtime(true);
+        try {
+            $client = $this->newClient(array_merge($opts, $options));
+            $err = null;
+        } catch (\Throwable $e) {
+            $client = null;
+            $err = $e;
+        }
+
+        return [$client, $err, (hrtime(true) - $start) / 1e6];
+    }
+
+    /**
+     * A local server answering /api/v2/configs with $envelopeJson and an
+     * ETag. Returns its base URL.
+     */
+    protected function startDeliveryServer(string $envelopeJson): string
+    {
+        $stub = HttpStub::always(200, $envelopeJson, '"' . hash('sha256', $envelopeJson) . '"');
+        $this->stubs[] = $stub;
+
+        return $stub->url();
+    }
+
+    /** This test's own snapshot store directory. */
+    protected function storePath(): string
+    {
+        if ($this->storePath === null) {
+            $this->storePath = sys_get_temp_dir() . '/quonfig-itd-store-' . bin2hex(random_bytes(6));
+            mkdir($this->storePath, 0o700, true);
+        }
+
+        return $this->storePath;
     }
 
     /** Absolute path of integration-test-data/data/integration-tests. */

@@ -14,11 +14,15 @@ use Psr\Log\LoggerInterface;
  */
 final class ConfigEnvelope
 {
-    /** @param array<string, Config> $configs */
+    public readonly ConfigIndex $configs;
+
+    /** @param array<string, Config>|ConfigIndex $configs */
     public function __construct(
-        public readonly array $configs,
+        array|ConfigIndex $configs,
         public readonly Meta $meta,
-    ) {}
+    ) {
+        $this->configs = $configs instanceof ConfigIndex ? $configs : new ConfigIndex($configs);
+    }
 
     /**
      * Decode a delivery payload. An entry that fails to decode is skipped

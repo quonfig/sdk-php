@@ -60,7 +60,10 @@ jobs:
         with:
           php-version: ${{ matrix.php }}
           # sodium + openssl: qf1 secret decryption (suggested, not required).
-          extensions: curl, json, sodium, openssl
+          # apcu: the shared snapshot store; enabled for the CLI so its
+          # tests run (it is off in the CLI by default).
+          extensions: curl, json, sodium, openssl, apcu
+          ini-values: apc.enable_cli=1
           coverage: none
           tools: composer:v2
 
@@ -107,13 +110,12 @@ jobs:
       - name: PHPUnit
         run: vendor/bin/phpunit
 
-      # get_or_raise runs here, not in phpunit.xml.dist, until its init cases
-      # can: those need delivery mode (P5c, qfg-mbxe1 .3i). The filter keeps
-      # every case whose name has no "Init" or "PreReady" (80 of 109 at
-      # ITD v2026.12.16); drop this step and list the file in phpunit.xml.dist
-      # when P5c lands.
-      - name: PHPUnit (get_or_raise, non-init cases)
-        run: composer test:get-or-raise
+      # Per-request cost on a warm host (plan section 1: snapshot load +
+      # first evaluation under 1ms p50 at 300 configs), file store and APCu.
+      # Prints numbers; it does not gate.
+      - name: Per-request micro-bench
+        if: matrix.dependencies == 'highest'
+        run: php bench/per-request.php 300 2000
 
       - name: PHPStan (level max on src/)
         run: vendor/bin/phpstan analyse --no-progress

@@ -38,7 +38,7 @@ final class ConfigEnvelopeTest extends TestCase
         self::assertSame('abc123', $env->meta->version);
         self::assertSame('Production', $env->meta->environment);
         self::assertSame(7, $env->meta->generation);
-        self::assertSame(['a'], array_keys($env->configs));
+        self::assertSame(['a'], $env->configs->keys());
         $cfg = $env->configs['a'];
         self::assertSame('id-a', $cfg->id);
         self::assertSame(ValueType::String, $cfg->defaultRules[0]->value->type);
@@ -111,7 +111,7 @@ final class ConfigEnvelopeTest extends TestCase
             self::config('bad', 'json', 'stringified {"secret":1}'),
         ]), $logger);
 
-        self::assertSame(['good'], array_keys($env->configs));
+        self::assertSame(['good'], $env->configs->keys());
         self::assertCount(1, $logger->records);
         self::assertStringContainsString('"bad"', $logger->records[0]['message']);
         self::assertStringNotContainsString('secret', $logger->records[0]['message']);
@@ -138,7 +138,7 @@ final class ConfigEnvelopeTest extends TestCase
     public function testAnEmptyEnvelopeWithAVersionIsValid(): void
     {
         $env = ConfigEnvelope::fromJson('{"configs":[],"meta":{"version":"v1"}}', new CapturingLogger());
-        self::assertSame([], $env->configs);
+        self::assertSame([], $env->configs->keys());
         self::assertSame(0, $env->meta->generation);
     }
 }
