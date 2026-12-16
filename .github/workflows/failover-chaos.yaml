@@ -1,0 +1,127 @@
+name: Failover Chaos
+
+# Runs the failover + canonical-ordering chaos rigs (toxiproxy + the
+# scenarios-failover/ and scenarios-ordering/ corpus from
+# integration-test-data/chaos) against sdk-php (qfg-mbxe1.4, plan D12).
+# Modeled on sdk-ruby's failover-chaos.yaml.
+#
+# The PHP runner (chaos/failover-chaos.php) spawns its own fixture
+# upstream(s) and runs the SDK in chaos/app.php, one long-lived PHP process
+# with the shipped defaults that emulates a stream of PHP-FPM requests; this job builds api-delivery and boots
+# toxiproxy through scripts/run-failover-chaos.sh. Wall clock ~3 min.
+#
+# Scenarios gated here: f01-f04 (failover) + o01-o05 (ordering). f05 (SSE
+# never fails over) is skipped through CHAOS_SKIP: sdk-php v1 has no SSE.
+# chaos.yaml (scenarios 00-11, SSE and supervisor) does not run in v1 (D12).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Nightly run on main, staggered after the other backend SDKs
+    # (06:10-07:25 UTC): api-delivery keeps moving between SDK pushes.
+    - cron: '40 7 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  failover-chaos:
+    name: Failover + Ordering Chaos
+    # GitHub does not expose Actions secrets to Dependabot pull_request runs
+    # or to pull_request runs from forks (this repo is public), so the
+    # api-delivery checkout cannot work there. Skip the job on those PRs (as
+    # sdk-ruby does for Dependabot); a skipped job satisfies a required
+    # check, and the job runs in full on main after merge and nightly.
+    if: >-
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    # Suite is ~3 min; scenarios fail fast on their own wall_clock_seconds,
+    # so this only kicks in if something hangs.
+    timeout-minutes: 30
+    steps:
+      # api-delivery is private and the default GITHUB_TOKEN cannot read it.
+      # On a run that should have the secret (fork and Dependabot PRs are
+      # skipped above), fail loudly rather than skip when the read token is
+      # missing: a green check that ran nothing would claim failover is
+      # proven.
+      - name: Require QUONFIG_REPO_TOKEN
+        env:
+          QUONFIG_REPO_TOKEN: ${{ secrets.QUONFIG_REPO_TOKEN }}
+        run: |
+          if [ -z "$QUONFIG_REPO_TOKEN" ]; then
+            echo "::error title=QUONFIG_REPO_TOKEN missing::The repo secret QUONFIG_REPO_TOKEN is not set on quonfig/sdk-php, so the private api-delivery repo cannot be checked out and failover-chaos cannot run. Jeff needs to add it (same token as sdk-ruby): gh secret set QUONFIG_REPO_TOKEN -R quonfig/sdk-php"
+            echo "### Failover chaos did not run: QUONFIG_REPO_TOKEN is missing (Jeff needs to add it)" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      - name: Checkout sdk-php
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          path: sdk-php
+
+      - name: Checkout integration-test-data
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: quonfig/integration-test-data
+          path: integration-test-data
+          # Must match every other workflow's pin (scripts/check-itd-refs.sh).
+          ref: v2026.12.16.2
+
+      - name: Checkout api-delivery
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: quonfig/api-delivery
+          path: api-delivery
+          ref: main
+          token: ${{ secrets.QUONFIG_REPO_TOKEN }}
+
+      # api-delivery tracks main on purpose: these runs exist to catch
+      # api-delivery drift. Record the resolved SHA so a red run is
+      # reproducible.
+      - name: Record api-delivery SHA
+        run: |
+          sha="$(git -C api-delivery rev-parse HEAD)"
+          echo "api-delivery @ main resolved to ${sha}"
+          echo "api-delivery: \`main\` @ \`${sha}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7.0.0
+        with:
+          go-version: '1.26'
+          cache-dependency-path: api-delivery/go.sum
+
+      # The floor PHP, no APCu: the runner reads the per-user temp-dir file
+      # store the app process writes (chaos/src/StoreProbe.php).
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962  # 2.40.0
+        with:
+          php-version: '8.2'
+          extensions: curl, json
+          coverage: none
+          tools: composer:v2
+
+      - name: Install dependencies
+        working-directory: sdk-php
+        run: composer install --no-interaction --no-progress
+
+      - name: Verify docker compose available
+        run: docker compose version
+
+      - name: Run failover + ordering chaos rigs
+        working-directory: sdk-php
+        env:
+          CHAOS_SKIP: 'f05'
+        run: ./scripts/run-failover-chaos.sh
+
+      - name: Upload chaos logs on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: failover-chaos-logs-${{ github.run_id }}
+          path: sdk-php/.chaos-logs
+          if-no-files-found: ignore
+          retention-days: 7

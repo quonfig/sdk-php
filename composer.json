@@ -33,7 +33,8 @@
     },
     "autoload-dev": {
         "psr-4": {
-            "Quonfig\\Tests\\": "tests/"
+            "Quonfig\\Tests\\": "tests/",
+            "Quonfig\\Chaos\\": "chaos/src/"
         }
     },
     "config": {
