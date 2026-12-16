@@ -9,30 +9,41 @@ use Quonfig\Internal\Clock;
 
 /**
  * Telemetry on PHP-FPM with APCu (plan D10, T2). A request records into its
- * own window in process memory and merges it into one shared window in
- * APCu once, at request shutdown, under a short lock: no APCu traffic on
- * the evaluation path. The first request to finish after the shared window
- * is 60s old takes the send lock and POSTs it after
- * fastcgi_finish_request(), so no user waits for it. The transport state
- * (retained batches, resend floor, disabled) lives in APCu too, so the
- * requests that take turns sending share one policy. One POST per FPM
- * master per minute; instanceHash is stable per store.
+ * own window in process memory, with no APCu traffic on the evaluation
+ * path. At request shutdown it appends that window to a ring of slots in
+ * APCu: one counter increment and one store, never a lock, so requests do
+ * not wait on each other however many workers finish at once.
  *
- * Long-lived processes on this path (a FrankenPHP worker) also merge from
- * the record path once their own window is 60s old.
+ * Folding the slots into the shared window (compaction) and sending it are
+ * done by one process at a time, after its response
+ * (fastcgi_finish_request()), under a non-blocking lock: every
+ * COMPACT_EVERY requests, and when the shared window is 60s old, when it is
+ * also sent. The transport state (retained batches, resend floor,
+ * disabled) lives in APCu too, so the requests that take turns sending
+ * share one policy. One POST per FPM master per minute; instanceHash is
+ * stable per store.
  *
- * Known undercount (documented): a window is lost when APCu is wiped (a
- * deploy, an FPM reload, a full-cache expunge), and a request whose merge
- * cannot get the lock within 50ms drops its window.
+ * A slot whose writer had taken its number but not yet stored it is
+ * retried at the next compaction. Known undercount (documented): windows
+ * are lost when APCu is wiped (a deploy, an FPM reload, a full-cache
+ * expunge), or when requests outrun compaction by more than RING slots.
+ *
+ * Long-lived processes on this path (a FrankenPHP worker) also append
+ * from the record path once their own window is 60s old.
  *
  * @internal
  */
 final class ApcuTelemetry extends Telemetry
 {
-    private const MERGE_LOCK_TTL = 2;
-    private const MERGE_LOCK_WAIT = 0.05;
-    private const SEND_LOCK_TTL = 30;
-    private const STATE_TTL = 86400;
+    /** Slots in the ring: how far requests may run ahead of compaction. */
+    public const RING = 4096;
+
+    /** Compact once this many slots are pending. */
+    public const COMPACT_EVERY = 64;
+
+    private const LOCK_TTL = 30;
+    private const SLOT_TTL = 3600;
+    private const MAX_LATE = 256;
 
     private bool $shutdownRegistered = false;
 
@@ -41,9 +52,6 @@ final class ApcuTelemetry extends Telemetry
     private bool $sharedDisabled;
 
     private float $localOpenedAt;
-
-    /** Windows dropped because the merge lock was busy (for tests and the bench). */
-    public int $droppedMerges = 0;
 
     public function __construct(
         private readonly string $storeId,
@@ -96,16 +104,16 @@ final class ApcuTelemetry extends Telemetry
             });
         }
         if ($this->clock->now() - $this->localOpenedAt >= $this->interval) {
-            $this->mergeLocal();
-            $this->sendIfDue(false);
+            $this->append();
+            $this->afterResponse(false);
         }
     }
 
     /**
-     * Fold this process's window into the shared one. Returns false when
-     * the lock stayed busy (the window is then dropped).
+     * Append this process's window to the ring (the part a request waits
+     * for). Returns false when APCu refused the slot.
      */
-    public function mergeLocal(): bool
+    public function append(): bool
     {
         $local = $this->window;
         $this->window = new Window();
@@ -113,92 +121,136 @@ final class ApcuTelemetry extends Telemetry
         if ($local->isEmpty()) {
             return true;
         }
-        if (!$this->lock('merge-lock', self::MERGE_LOCK_TTL, self::MERGE_LOCK_WAIT)) {
-            ++$this->droppedMerges;
-            $this->logger->debug('[quonfig] Telemetry: the shared window was busy; this request\'s counts were dropped');
-
+        $local->seen = []; // the rate limit is the shared window's
+        $seq = $this->key('seq');
+        $n = apcu_inc($seq, 1, $ok);
+        if (!$ok || !\is_int($n)) {
+            apcu_add($seq, 0, 0);
+            $n = apcu_inc($seq, 1, $ok);
+        }
+        if (!$ok || !\is_int($n)) {
             return false;
         }
-        try {
-            $now = $this->clock->now();
-            $shared = $this->loadWindow() ?? new Window();
-            $shared->merge($local, $now);
-            apcu_store($this->key('window'), serialize($shared), self::STATE_TTL);
-            apcu_add($this->key('opened'), $now, self::STATE_TTL);
-        } finally {
-            apcu_delete($this->key('merge-lock'));
-        }
+        $stored = apcu_store($this->slotKey($n), serialize([$n, $local]), self::SLOT_TTL);
+        apcu_add($this->key('opened'), $this->clock->now(), 0);
 
-        return true;
+        return $stored;
     }
 
     /**
-     * Send the shared window when it is $interval old (or now, $force),
-     * unless another process is sending. The caller has merged first.
+     * Compact, and send when the shared window is $interval old (or now,
+     * $force), unless another process is doing it. Compacts only when
+     * COMPACT_EVERY slots are pending or the window is due. Ends the
+     * response first (fastcgi_finish_request()), so no user waits for it.
      */
-    public function sendIfDue(bool $force): void
+    public function afterResponse(bool $force): void
     {
         $opened = apcu_fetch($this->key('opened'), $ok);
-        if (!$ok || !\is_float($opened) && !\is_int($opened)) {
-            return; // nothing merged yet
+        $sendDue = $force || ($ok && (\is_float($opened) || \is_int($opened)) && $this->clock->now() - (float) $opened >= $this->interval);
+        if (!$sendDue) {
+            $seq = apcu_fetch($this->key('seq'));
+            $consumed = apcu_fetch($this->key('consumed'));
+            $pending = (\is_int($seq) ? $seq : 0) - (\is_int($consumed) ? $consumed : 0);
+            if ($pending > -1 && $pending < self::COMPACT_EVERY) {
+                return;
+            }
         }
-        if (!$force && $this->clock->now() - (float) $opened < $this->interval) {
-            return;
-        }
-        if (!apcu_add($this->key('send-lock'), getmypid(), self::SEND_LOCK_TTL)) {
-            return; // another process is sending
+        if (!$this->lock($force ? 1.0 : 0.0)) {
+            return; // another process is compacting or sending
         }
         try {
             if (\function_exists('fastcgi_finish_request')) {
                 @fastcgi_finish_request();
             }
-            $queue = $this->loadQueue();
-            $taken = null;
-            $queue->tick(function () use (&$taken): ?string {
-                $taken = $this->takeShared();
-                $events = $taken?->drainEvents($this->clock->now()) ?? [];
-
-                return $events === [] ? null : self::payload($this->instanceHash(), $events);
-            }, $this->poster, $this->url, $this->logger, $this->clock->now());
-            if ($taken === null && !$queue->sendAllowed($this->clock->now())) {
-                // The resend floor or Retry-After holds: the shared window
-                // keeps aggregating; restart its clock so the next check
-                // waits a full interval.
-                apcu_store($this->key('opened'), $this->clock->now(), self::STATE_TTL);
+            $shared = $this->compact();
+            if ($sendDue) {
+                $this->send($shared);
             }
-            apcu_store($this->key('transport'), serialize($queue), self::STATE_TTL);
-            if ($queue->disabled) {
-                apcu_store($this->key('disabled'), true, self::STATE_TTL);
-                $this->takeShared();
-            }
+            apcu_store($this->key('window'), serialize($shared), 0);
         } catch (\Throwable $e) {
             $this->logger->debug('[quonfig] Telemetry send failed: ' . $e->getMessage());
         } finally {
-            apcu_delete($this->key('send-lock'));
+            apcu_delete($this->key('lock'));
         }
     }
 
-    /** Remove and return the shared window (under the merge lock). */
-    private function takeShared(): ?Window
+    /** Fold the pending slots into the shared window (under the lock). */
+    private function compact(): Window
     {
-        if (!$this->lock('merge-lock', self::MERGE_LOCK_TTL, 1.0)) {
-            return null;
-        }
-        try {
-            $window = $this->loadWindow();
-            apcu_delete($this->key('window'));
-            apcu_delete($this->key('opened'));
-            if ($window !== null) {
-                // Keep the example rate limit across windows.
-                $seen = new Window();
-                $seen->seen = $window->seen;
-                apcu_store($this->key('window'), serialize($seen), self::STATE_TTL);
-            }
+        $now = $this->clock->now();
+        $shared = $this->loadWindow() ?? new Window();
+        $seq = apcu_fetch($this->key('seq'));
+        $seq = \is_int($seq) ? $seq : 0;
+        $consumed = apcu_fetch($this->key('consumed'));
+        $consumed = \is_int($consumed) && $consumed <= $seq ? $consumed : 0; // a wiped counter restarts at 0
+        $late = apcu_fetch($this->key('late'));
+        $late = \is_array($late) ? array_values(array_filter($late, 'is_int')) : [];
 
-            return $window;
-        } finally {
-            apcu_delete($this->key('merge-lock'));
+        $from = max($consumed + 1, $seq - self::RING + 1);
+        $lost = $from - $consumed - 1;
+        $stillLate = [];
+        $indexes = $late;
+        for ($i = $from; $i <= $seq; ++$i) {
+            $indexes[] = $i;
         }
+        $firstNew = \count($late);
+        foreach ($indexes as $pos => $i) {
+            $data = apcu_fetch($this->slotKey($i), $ok);
+            $slot = $ok && \is_string($data) ? @unserialize($data, ['allowed_classes' => [Window::class]]) : null;
+            if (\is_array($slot) && ($slot[0] ?? null) === $i && ($slot[1] ?? null) instanceof Window) {
+                $shared->merge($slot[1], $now);
+                apcu_delete($this->slotKey($i));
+            } elseif ($pos >= $firstNew && (!\is_array($slot) || $slot[0] < $i)) {
+                $stillLate[] = $i; // numbered but not stored yet: next time
+            } else {
+                ++$lost;
+            }
+        }
+        if (\count($stillLate) > self::MAX_LATE) {
+            $lost += \count($stillLate) - self::MAX_LATE;
+            $stillLate = \array_slice($stillLate, -self::MAX_LATE);
+        }
+        apcu_store($this->key('consumed'), $seq, 0);
+        apcu_store($this->key('late'), $stillLate, 0);
+        if ($lost > 0) {
+            apcu_inc($this->key('lost'), $lost, $ok);
+            if (!$ok) {
+                apcu_add($this->key('lost'), $lost, 0);
+            }
+            $this->logger->debug(\sprintf('[quonfig] Telemetry: %d request windows were lost (requests outran compaction)', $lost));
+        }
+
+        return $shared;
+    }
+
+    /** Send $shared through the shared transport state; drains it (keeping the example rate limit). */
+    private function send(Window $shared): void
+    {
+        apcu_delete($this->key('opened'));
+        $queue = $this->loadQueue();
+        $queue->tick(function () use ($shared): ?string {
+            $events = $shared->drainEvents($this->clock->now());
+
+            return $events === [] ? null : self::payload($this->instanceHash(), $events);
+        }, $this->poster, $this->url, $this->logger, $this->clock->now());
+        if (!$shared->isEmpty()) {
+            // The resend floor or Retry-After holds: keep aggregating and
+            // wait a full interval before the next check.
+            apcu_add($this->key('opened'), $this->clock->now(), 0);
+        }
+        apcu_store($this->key('transport'), serialize($queue), 0);
+        if ($queue->disabled) {
+            apcu_store($this->key('disabled'), true, 0);
+            $shared->drainEvents($this->clock->now());
+        }
+    }
+
+    /** Windows lost on this host so far (for the bench and doctor). */
+    public function lostWindows(): int
+    {
+        $lost = apcu_fetch($this->key('lost'));
+
+        return \is_int($lost) ? $lost : 0;
     }
 
     public function flush(): void
@@ -206,11 +258,11 @@ final class ApcuTelemetry extends Telemetry
         if ($this->closed) {
             return;
         }
-        $this->mergeLocal();
-        $this->sendIfDue(true);
+        $this->append();
+        $this->afterResponse(true);
     }
 
-    /** Request shutdown: merge, and send if the shared window is due. */
+    /** Request shutdown: append, then compact or send when due. */
     public function close(): void
     {
         if ($this->closed) {
@@ -218,8 +270,8 @@ final class ApcuTelemetry extends Telemetry
         }
         $this->closed = true;
         try {
-            $this->mergeLocal();
-            $this->sendIfDue(false);
+            $this->append();
+            $this->afterResponse(false);
         } catch (\Throwable $e) {
             $this->logger->debug('[quonfig] Telemetry merge failed: ' . $e->getMessage());
         }
@@ -228,6 +280,11 @@ final class ApcuTelemetry extends Telemetry
     public function __destruct()
     {
         $this->close();
+    }
+
+    private function slotKey(int $n): string
+    {
+        return $this->key('slot:' . ($n % self::RING));
     }
 
     private function loadWindow(): ?Window
@@ -254,15 +311,14 @@ final class ApcuTelemetry extends Telemetry
         return new TransportQueue();
     }
 
-    private function lock(string $name, int $ttl, float $wait): bool
+    private function lock(float $wait): bool
     {
         $deadline = microtime(true) + $wait;
-        $key = $this->key($name);
-        while (!apcu_add($key, 1, $ttl)) {
+        while (!apcu_add($this->key('lock'), getmypid(), self::LOCK_TTL)) {
             if (microtime(true) >= $deadline) {
                 return false;
             }
-            usleep(100);
+            usleep(1000);
         }
 
         return true;

@@ -7,7 +7,12 @@ namespace Quonfig\Tests\Unit\Internal\Telemetry;
 use PHPUnit\Framework\TestCase;
 use Quonfig\Internal\Delivery\Delivery;
 use Quonfig\Internal\Delivery\DeliveryConfig;
+use Quonfig\Internal\Envelope\Config;
+use Quonfig\Internal\Envelope\ConfigType;
+use Quonfig\Internal\Envelope\Value;
+use Quonfig\Internal\Envelope\ValueType;
 use Quonfig\Internal\Evaluator\ContextSet;
+use Quonfig\Internal\Evaluator\EvalMatch;
 use Quonfig\Internal\Store\ApcuStore;
 use Quonfig\Internal\Store\MemoryStore;
 use Quonfig\Internal\Store\StoreRecord;
@@ -15,6 +20,7 @@ use Quonfig\Internal\Telemetry\ApcuTelemetry;
 use Quonfig\Internal\Telemetry\InProcessTelemetry;
 use Quonfig\Internal\Telemetry\Telemetry;
 use Quonfig\Internal\Telemetry\TelemetryFactory;
+use Quonfig\Internal\Telemetry\Window;
 use Quonfig\Tests\Support\CapturingLogger;
 use Quonfig\Tests\Support\FakeClock;
 use Quonfig\Tests\Support\FakePoster;
@@ -170,5 +176,51 @@ final class TelemetryTest extends TestCase
         self::assertCount(2, $poster->posts, 'flush() sends the shared window now');
         $last = json_decode($poster->posts[1]['body'], true, 512, JSON_THROW_ON_ERROR);
         self::assertSame(['contextShapes'], array_merge(...array_map('array_keys', $last['events'])), 'user a was sent within the hour: its example is rate-limited across windows');
+    }
+
+    public function testApcuAppendIsCompactedEveryCompactEveryRequestsAndALateSlotIsKept(): void
+    {
+        if (!ApcuStore::available()) {
+            self::markTestSkipped('needs APCu with apc.enable_cli=1 (CI enables it)');
+        }
+        $store = 'tel-' . bin2hex(random_bytes(6));
+        $poster = new FakePoster();
+        $config = new Config('id-a', 'flag.a', ConfigType::FeatureFlag, ValueType::Bool, false, [], null);
+        $request = function () use ($store, $poster, $config): ApcuTelemetry {
+            $t = new ApcuTelemetry($store, $poster, self::URL, $this->logger, $this->clock, true, Telemetry::MODE_NONE);
+            $t->recordEvaluation($config, new EvalMatch(Value::of(ValueType::Bool, true), 0), null);
+
+            return $t;
+        };
+        $seqKey = "quonfig:v1:tel:{$store}:seq";
+
+        for ($i = 0; $i < ApcuTelemetry::COMPACT_EVERY - 1; ++$i) {
+            $request()->close();
+        }
+        self::assertSame(ApcuTelemetry::COMPACT_EVERY - 1, apcu_fetch($seqKey));
+        self::assertFalse(apcu_exists("quonfig:v1:tel:{$store}:consumed"), 'under COMPACT_EVERY pending: no compaction yet');
+
+        // A writer that has taken its number but not stored its slot yet.
+        $late = apcu_inc($seqKey);
+        self::assertSame(ApcuTelemetry::COMPACT_EVERY, $late);
+        $request()->close(); // COMPACT_EVERY + 1 pending: compacts
+        self::assertSame(ApcuTelemetry::COMPACT_EVERY + 1, apcu_fetch("quonfig:v1:tel:{$store}:consumed"));
+        self::assertSame([$late], apcu_fetch("quonfig:v1:tel:{$store}:late"));
+
+        // The late writer stores its slot; the next compaction takes it.
+        $w = new Window();
+        $w->recordEvaluation('id-a', 'flag.a', 'feature_flag', 0, 0, ['bool' => true], 'true', 1, 1000, 1);
+        apcu_store("quonfig:v1:tel:{$store}:slot:" . ($late % ApcuTelemetry::RING), serialize([$late, $w]));
+        $request()->flush();
+        $count = 0;
+        foreach ($poster->events() as $e) {
+            foreach ($e['summaries']['summaries'] ?? [] as $summary) {
+                foreach ($summary['counters'] as $c) {
+                    $count += $c['count'];
+                }
+            }
+        }
+        self::assertSame(ApcuTelemetry::COMPACT_EVERY + 2, $count, 'every request\'s evaluation arrives, the late one included');
+        self::assertSame(0, (new ApcuTelemetry($store, $poster, self::URL, $this->logger, $this->clock, true, Telemetry::MODE_NONE))->lostWindows());
     }
 }
