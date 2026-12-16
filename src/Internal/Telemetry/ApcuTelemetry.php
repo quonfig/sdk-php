@@ -35,8 +35,13 @@ use Quonfig\Internal\Clock;
  */
 final class ApcuTelemetry extends Telemetry
 {
-    /** Slots in the ring: how far requests may run ahead of compaction. */
-    public const RING = 4096;
+    /**
+     * Slots in the ring: how far requests may run ahead of compaction (4s
+     * at 4000 requests/s, should the compacting process be descheduled).
+     * Slots are deleted once compacted, so this bounds the worst case
+     * (about 0.5 KB a slot, 8 MB in all), not the usual footprint.
+     */
+    public const RING = 16384;
 
     /**
      * Compact once this many slots are pending (else only when the window
