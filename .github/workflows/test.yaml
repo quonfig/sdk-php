@@ -60,9 +60,10 @@ jobs:
         with:
           php-version: ${{ matrix.php }}
           # sodium + openssl: qf1 secret decryption (suggested, not required).
-          # apcu: the shared snapshot store; enabled for the CLI so its
-          # tests run (it is off in the CLI by default).
-          extensions: curl, json, sodium, openssl, apcu
+          # apcu: the shared snapshot store and FPM telemetry window;
+          # enabled for the CLI so its tests run (it is off in the CLI by
+          # default). pcntl: the telemetry contention bench forks workers.
+          extensions: curl, json, sodium, openssl, apcu, pcntl
           ini-values: apc.enable_cli=1
           coverage: none
           tools: composer:v2
@@ -116,6 +117,13 @@ jobs:
       - name: Per-request micro-bench
         if: matrix.dependencies == 'highest'
         run: php bench/per-request.php 300 2000
+
+      # Shutdown-merge contention of the FPM telemetry window (plan D10,
+      # T2): 200 forked workers sharing one APCu segment. Gates p99 merge
+      # latency <= 10ms and dropped windows <= 0.1%.
+      - name: Telemetry contention bench
+        if: matrix.dependencies == 'highest'
+        run: php bench/telemetry-contention.php 200 50
 
       - name: PHPStan (level max on src/)
         run: vendor/bin/phpstan analyse --no-progress

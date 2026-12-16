@@ -9,6 +9,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
 use Quonfig\Client;
 use Quonfig\Tests\Support\CapturingLogger;
+use Quonfig\Tests\Support\HttpStub;
 
 /** shouldLog / shouldLogPath, a port of sdk-go logger.go. */
 final class ShouldLogTest extends TestCase
@@ -55,7 +56,7 @@ final class ShouldLogTest extends TestCase
     /** @param array<string, mixed> $options */
     private function client(array $options = []): Client
     {
-        return new Client($options + ['dataDir' => $this->dir, 'environment' => 'Production', 'logger' => $this->logger]);
+        return new Client($options + ['dataDir' => $this->dir, 'environment' => 'Production', 'logger' => $this->logger, 'telemetry' => false]);
     }
 
     /** @return iterable<array{string, bool}> */
@@ -153,5 +154,35 @@ final class ShouldLogTest extends TestCase
     {
         $this->client(['loggerKey' => 'log-level.app'])->shouldLogPath('MyApp::Auth', 'debug');
         self::assertSame([], array_filter($this->logger->records, static fn(array $r): bool => $r['level'] === LogLevel::WARNING));
+    }
+
+    /**
+     * shouldLogPath reports the quonfig-sdk-logging named context as an
+     * example context (api-telemetry's logger capture depends on it), and a
+     * log level evaluation is never counted in the evaluation summaries.
+     */
+    public function testShouldLogPathRecordsTheSdkLoggingExampleContext(): void
+    {
+        $sink = HttpStub::always(200, '{}');
+        $client = $this->client(['loggerKey' => 'log-level.app', 'telemetry' => true, 'sdkKey' => 'k', 'telemetryUrl' => $sink->url()]);
+        self::assertTrue($client->shouldLogPath('MyApp::Auth', 'debug', ['user' => ['key' => 'u1']]));
+        $client->close();
+
+        $contexts = [];
+        $summaries = 0;
+        foreach ($sink->requests() as $r) {
+            foreach (json_decode($r['body'], true, 512, JSON_THROW_ON_ERROR)['events'] as $e) {
+                foreach ($e['exampleContexts']['examples'] ?? [] as $ex) {
+                    foreach ($ex['contextSet']['contexts'] as $c) {
+                        $contexts[$c['type']] = $c['values'];
+                    }
+                }
+                $summaries += isset($e['summaries']) ? 1 : 0;
+            }
+        }
+        $sink->stop();
+        self::assertSame(['key' => 'MyApp::Auth'], $contexts['quonfig-sdk-logging'] ?? null);
+        self::assertSame(['key' => 'u1'], $contexts['user'] ?? null);
+        self::assertSame(0, $summaries, 'log level evaluations are not counted');
     }
 }

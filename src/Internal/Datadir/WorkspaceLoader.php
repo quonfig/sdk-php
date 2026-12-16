@@ -109,6 +109,29 @@ final class WorkspaceLoader
     }
 
     /**
+     * Every file a load reads (quonfig.json and the *.json documents), in
+     * load order: what a content hash of the workspace covers.
+     *
+     * @return list<string>
+     */
+    public static function sourceFiles(string $dir): array
+    {
+        $files = [];
+        $manifest = rtrim($dir, '/') . '/quonfig.json';
+        if (is_file($manifest)) {
+            $files[] = $manifest;
+        }
+        foreach (self::SUBDIRECTORIES as $sub) {
+            $path = rtrim($dir, '/') . '/' . $sub;
+            if (is_dir($path)) {
+                array_push($files, ...self::jsonFiles($path));
+            }
+        }
+
+        return $files;
+    }
+
+    /**
      * *.json files under $dir in lexical walk order (filepath.Walk), skipping
      * dotfiles and dot-directories.
      *

@@ -54,6 +54,8 @@ final class Delivery
     /**
      * @param list<string>          $urls   delivery base URLs, primary first
      * @param (\Closure(): float)|null $random uniform in [0, 1), for jitter
+     * @param (\Closure(string): void)|null $onFailover gets each failover
+     *                                    counter (telemetry Window::FAILOVER_COUNTERS)
      */
     public function __construct(
         private readonly Transport $transport,
@@ -63,6 +65,7 @@ final class Delivery
         private readonly DeliveryConfig $config,
         private readonly Clock $clock,
         ?\Closure $random = null,
+        private readonly ?\Closure $onFailover = null,
     ) {
         $this->random = $random ?? static fn(): float => mt_rand() / (mt_getrandmax() + 1);
     }
@@ -121,6 +124,7 @@ final class Delivery
             if ($beforeFetch !== null) {
                 $beforeFetch();
             }
+            $this->warnStaleRefresher($record);
 
             return $this->refreshCycle($record);
         } finally {
@@ -148,10 +152,45 @@ final class Delivery
         }
     }
 
+    /**
+     * Mark this host's store as kept fresh by `quonfig refresh`, which runs
+     * every $interval seconds: until the heartbeat is 3x that old, requests
+     * never fetch (plan section 1, refresher mode).
+     */
+    public function heartbeat(float $interval): void
+    {
+        $deadline = $this->clock->now() + $this->config->lockWait;
+        while (!$this->store->tryLock()) {
+            if ($this->clock->now() >= $deadline) {
+                return;
+            }
+            $this->clock->sleep(self::LOCK_POLL);
+        }
+        try {
+            $record = $this->store->load() ?? new StoreRecord();
+            $record->refresherHeartbeatAt = $this->clock->now();
+            $record->refresherInterval = $interval;
+            $this->persist($record);
+        } finally {
+            $this->store->unlock();
+        }
+    }
+
+    /** Whether a refresher keeps this store fresh (its heartbeat is under 3x its interval old). */
+    private function refresherAlive(StoreRecord $record): bool
+    {
+        return $record->refresherHeartbeatAt !== null
+            && $record->refresherInterval !== null
+            && $this->clock->now() - $record->refresherHeartbeatAt < 3 * $record->refresherInterval;
+    }
+
     private function due(StoreRecord $record): bool
     {
         $now = $this->clock->now();
         if ($record->failure !== null && $record->failure->nextAttemptAt > $now) {
+            return false;
+        }
+        if ($record->envelope !== null && $this->refresherAlive($record)) {
             return false;
         }
 
@@ -440,6 +479,22 @@ final class Delivery
         return $record;
     }
 
+    /** One WARN when requests take refreshing back from a refresher that stopped. */
+    private function warnStaleRefresher(StoreRecord $record): void
+    {
+        $hb = $record->refresherHeartbeatAt;
+        if ($hb === null || ($record->refresherStaleWarnedAt !== null && $record->refresherStaleWarnedAt >= $hb)) {
+            return;
+        }
+        $record->refresherStaleWarnedAt = $this->clock->now();
+        $this->persist($record);
+        $this->logger->warning(\sprintf(
+            '[quonfig] `quonfig refresh` last ran %s ago (it said every %s); requests are refreshing config themselves until it runs again. Check its cron job or loop.',
+            self::seconds($this->clock->now() - $hb),
+            self::seconds((float) $record->refresherInterval),
+        ));
+    }
+
     private function warnIfStale(StoreRecord $record): void
     {
         if (!$this->staleWarnDue($record) || !$this->store->tryLock()) {
@@ -526,10 +581,15 @@ final class Delivery
                     }
                     ++$record->installCount;
                     $record->resolvedFrom = $leg->index === 0 ? 'primary' : 'secondary';
+                    $this->failover($leg->index === 0 ? 'resolvedFromPrimary' : 'resolvedFromSecondary');
                     if ($leg->etag !== null) {
                         $record->etags[Urls::redact($leg->url)] = $leg->etag;
                     }
                     $outcome->installed = true;
+                } elseif ($generation > 0 && $generation < $record->generation) {
+                    // Strictly older: a leg trying to move the host back
+                    // (an equal generation is a routine no-op, not counted).
+                    $this->failover('guardRejected');
                 } elseif ($generation > 0 && $generation === $record->generation && $leg->etag !== null) {
                     // An equal generation is a no-op that keeps its ETag. A
                     // strictly older or gen<=0 payload leaves the previous
@@ -541,7 +601,25 @@ final class Delivery
             },
         );
 
+        foreach ($outcome->legs as $leg) {
+            if ($leg->index > 0) {
+                $this->failover('hedgeFired');
+                break;
+            }
+        }
+
         return $outcome;
+    }
+
+    private function failover(string $counter): void
+    {
+        if ($this->onFailover !== null) {
+            try {
+                ($this->onFailover)($counter);
+            } catch (\Throwable) {
+                // Telemetry never breaks delivery.
+            }
+        }
     }
 
     private function shouldInstall(StoreRecord $record, ConfigEnvelope $envelope): bool
