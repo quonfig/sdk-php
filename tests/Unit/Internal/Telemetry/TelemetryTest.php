@@ -297,7 +297,7 @@ final class TelemetryTest extends TestCase
         $request('c')->flush();
         self::assertCount(1, $poster->posts, 'the resend floor holds for every process on the host');
         self::assertTrue(apcu_exists("quonfig:v1:tel:{$store}:opened"), 'the window clock is re-armed while sending is held');
-        foreach (['window', 'transport', 'opened', 'late'] as $key) {
+        foreach (['window', 'transport', 'late'] as $key) {
             $info = apcu_key_info("quonfig:v1:tel:{$store}:{$key}");
             self::assertIsArray($info, $key);
             self::assertGreaterThan(0, $info['ttl'], "{$key} has a TTL");

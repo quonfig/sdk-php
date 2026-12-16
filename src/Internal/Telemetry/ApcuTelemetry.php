@@ -36,8 +36,11 @@ use Quonfig\Internal\Clock;
  * shutdown runs only when the worker exits, the way the in-process
  * aggregator sends from the record path; or a request over 60s long.
  *
- * Every telemetry key has a TTL (a few intervals; small counters aside),
- * so telemetry never fills APCu enough to expunge the config snapshot.
+ * The keys that can grow (the shared window, the transport state, the
+ * late list) have a TTL of a few intervals, so telemetry never fills APCu
+ * enough to expunge the config snapshot. The small scalars (seq,
+ * consumed, opened, lost, instance) have none; the per-request append
+ * touches only those.
  *
  * @internal
  */
@@ -63,7 +66,7 @@ final class ApcuTelemetry extends Telemetry
     private const LOCK_TTL = 30;
     private const SLOT_TTL = 3600;
 
-    /** The TTL of the shared window, transport state, late list and window clock (10 intervals at least). */
+    /** The TTL of the shared window, transport state and late list (10 intervals at least). */
     private const STATE_TTL = 600;
 
     /** How long a 401/403/404 keeps this host's telemetry off before it is tried again. */
@@ -156,7 +159,7 @@ final class ApcuTelemetry extends Telemetry
             return false;
         }
         $stored = apcu_store($this->slotKey($n), serialize([$n, $local]), self::SLOT_TTL);
-        apcu_add($this->key('opened'), $this->clock->now(), $this->stateTtl);
+        apcu_add($this->key('opened'), $this->clock->now(), 0);
 
         return $stored;
     }
@@ -290,7 +293,7 @@ final class ApcuTelemetry extends Telemetry
         if (!$shared->isEmpty()) {
             // The resend floor or Retry-After holds: keep aggregating and
             // wait a full interval before the next check.
-            apcu_add($this->key('opened'), $this->clock->now(), $this->stateTtl);
+            apcu_add($this->key('opened'), $this->clock->now(), 0);
         }
         apcu_store($this->key('transport'), serialize($queue), $this->stateTtl);
         if ($queue->disabled) {
