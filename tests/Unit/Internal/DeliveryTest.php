@@ -460,6 +460,10 @@ final class DeliveryTest extends TestCase
             self::fail('expected InitializationError');
         } catch (InitializationTimeoutError $e) {
             self::assertSame('timeout', $e->reason);
+            // lockWait is an internal constant, not an option: the message
+            // must not send the user looking for a setting.
+            self::assertStringNotContainsString('lockWait', $e->getMessage());
+            self::assertStringContainsString('none arrived within 0.2s', $e->getMessage());
         }
         self::assertSame([], $t->calls);
         $holder->unlock();

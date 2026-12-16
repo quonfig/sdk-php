@@ -129,7 +129,8 @@ final class Delivery
     }
 
     /**
-     * Refresh now (failure windows aside), waiting up to lockWait for a
+     * Refresh now (failure windows aside), waiting up to the lock wait
+     * (Client::LOCK_WAIT) for a
      * refresh another process is running. Returns the store's record after.
      */
     public function refresh(): ?StoreRecord
@@ -221,7 +222,7 @@ final class Delivery
     /** @throws InitializationError */
     private function lockTimedOut(): null
     {
-        $msg = \sprintf('quonfig: init failed: initialization timeout: another process on this host is fetching config and none arrived within lockWait (%.1fs)', $this->config->lockWait);
+        $msg = \sprintf('quonfig: init failed: initialization timeout: another process on this host is fetching config and none arrived within %.1fs', $this->config->lockWait);
         if ($this->config->onInitFailure === 'continue') {
             $this->logger->error('[quonfig] init: ' . $msg . '. onInitFailure=continue: STARTING ON CODE DEFAULTS. This instance may disagree with the rest of your fleet.');
 

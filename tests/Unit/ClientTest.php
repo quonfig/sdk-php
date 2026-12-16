@@ -43,7 +43,10 @@ final class ClientTest extends TestCase
 
     private function client(array $options = []): Client
     {
-        return new Client($options + ['datadir' => $this->dir, 'environment' => 'Production', 'logger' => new CapturingLogger()]);
+        // Telemetry off: datadir mode reads QUONFIG_BACKEND_SDK_KEY, so a
+        // developer with it set would otherwise POST test evaluations.
+        return new Client($options + ['datadir' => $this->dir, 'environment' => 'Production', 'logger' => new CapturingLogger(),
+            'collectEvaluationSummaries' => false, 'contextUploadMode' => 'none']);
     }
 
     public function testAnUnknownOptionIsRejected(): void

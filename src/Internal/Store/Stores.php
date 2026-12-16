@@ -50,8 +50,10 @@ final class Stores
 
     /**
      * Test seam: make select() use a file store in $dir (0700, owned by
-     * this user) as the primary store, so tests sharing APCu or the temp
-     * directory never see each other's snapshots. Null restores the default.
+     * this user) as the primary store, backed only by process memory
+     * (never APCu or the per-user temp store), so tests never see each
+     * other's snapshots. Null restores the default. Not an option: nothing
+     * a Client is constructed with reaches it.
      *
      * @internal tests only
      */
@@ -73,7 +75,7 @@ final class Stores
             $primary = new FileStore(self::$testDir, $id);
             $why = $primary->probe();
             $dir = $primary->dir;
-            $backing = $apcu ?? $temp();
+            $backing = new MemoryStore('test:' . self::$testDir . ':' . $id);
         } elseif ($apcu !== null) {
             $primary = $apcu;
             $why = null;

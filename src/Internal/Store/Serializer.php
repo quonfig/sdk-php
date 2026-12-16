@@ -34,8 +34,11 @@ final class Serializer
         \stdClass::class,
     ];
 
-    /** Bumped when the record shape changes, so an old store reads as empty. */
-    private const FORMAT = "quonfig-store-v1\n";
+    /**
+     * Bumped when the record shape changes, so an old store reads as empty.
+     * v2: StoreRecord::$staleWarnedAt removed.
+     */
+    private const FORMAT = "quonfig-store-v2\n";
 
     private function __construct() {}
 

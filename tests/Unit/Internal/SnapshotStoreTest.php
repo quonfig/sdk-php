@@ -112,10 +112,20 @@ final class SnapshotStoreTest extends TestCase
 
     public function testTheSerializerRefusesForeignClasses(): void
     {
-        $evil = "quonfig-store-v1\n" . serialize(new \ArrayObject([1]));
+        $evil = "quonfig-store-v2\n" . serialize(new \ArrayObject([1]));
 
         self::assertNull(Serializer::decode($evil));
         self::assertNull(Serializer::decode(serialize(self::record())), 'no format header');
+    }
+
+    public function testARecordInTheOldV1FormatReadsAsEmpty(): void
+    {
+        // v1 records carried staleWarnedAt; decoding one would create a
+        // dynamic property (E_DEPRECATED) and re-save it forever.
+        $v1 = "quonfig-store-v1\n" . serialize(self::record());
+
+        self::assertNull(Serializer::decode($v1));
+        self::assertStringStartsWith("quonfig-store-v2\n", Serializer::encode(self::record()));
     }
 
     public function testMemoryStoreIsSharedPerIdAndCopiesOnLoad(): void
@@ -135,7 +145,7 @@ final class SnapshotStoreTest extends TestCase
         $a->unlock();
     }
 
-    public function testAnUnwritableStoreDirectoryFallsThroughToTheTempStore(): void
+    public function testWithTheTestSeamAnUnwritableDirectoryFallsThroughToMemoryNotTheSharedStores(): void
     {
         mkdir($this->dir, 0o700);
         mkdir($this->dir . '/ro', 0o500);
@@ -153,12 +163,11 @@ final class SnapshotStoreTest extends TestCase
         self::assertCount(1, $errors);
         self::assertStringContainsString($this->dir . '/ro/sub', $errors[0]['message']);
 
-        if (!ApcuStore::available()) {
-            $temp = Stores::tempFileStore($this->dir, 'abc');
-            self::assertSame(7, $temp->load()?->generation, 'the record is in the per-user temp store');
-            unlink($temp->path());
-            @unlink($temp->dir . '/abc.lock');
-            rmdir($temp->dir);
+        // Isolation: the record went to process memory, not to APCu or
+        // the per-user temp store another test (or process) could read.
+        self::assertFileDoesNotExist(Stores::tempFileStore($this->dir, 'abc')->path());
+        if (ApcuStore::available()) {
+            self::assertNull((new ApcuStore('abc', 15))->load());
         }
         rmdir($this->dir . '/ro');
     }

@@ -56,7 +56,10 @@ final class ShouldLogTest extends TestCase
     /** @param array<string, mixed> $options */
     private function client(array $options = []): Client
     {
-        return new Client($options + ['datadir' => $this->dir, 'environment' => 'Production', 'logger' => $this->logger]);
+        // Telemetry off: datadir mode reads QUONFIG_BACKEND_SDK_KEY, so a
+        // developer with it set would otherwise POST test evaluations.
+        return new Client($options + ['datadir' => $this->dir, 'environment' => 'Production', 'logger' => $this->logger,
+            'collectEvaluationSummaries' => false, 'contextUploadMode' => 'none']);
     }
 
     /** @return iterable<array{string, bool}> */
@@ -186,7 +189,10 @@ final class ShouldLogTest extends TestCase
     public function testShouldLogLoggerPathRecordsTheSdkLoggingExampleContext(): void
     {
         $sink = HttpStub::always(200, '{}');
-        $client = $this->client(['loggerKey' => 'log-level.app', 'sdkKey' => 'k', 'telemetryUrl' => $sink->url()]);
+        $client = $this->client([
+            'loggerKey' => 'log-level.app', 'sdkKey' => 'k', 'telemetryUrl' => $sink->url(),
+            'collectEvaluationSummaries' => true, 'contextUploadMode' => 'periodic_example',
+        ]);
         self::assertTrue($client->shouldLog(loggerPath: 'MyApp::Auth', desiredLevel: 'debug', context: ['user' => ['key' => 'u1']]));
         $client->close();
 
