@@ -468,10 +468,117 @@ final class DeliveryTest extends TestCase
         $holder->unlock();
     }
 
+    public function testTheLockIsExtendedToCoverEveryBackoffSleep(): void
+    {
+        // An APCu lock has a TTL (2*hedgeAbort+3s); an init loop that sleeps
+        // past it would let a second process in. Each wait keeps it alive.
+        $spy = new LockSpyStore($this->store);
+        $this->store = $spy;
+        $cycles = array_fill(0, 7, [['error' => 'connection refused']]);
+        $cycles[] = [['status' => 200, 'envelope' => FakeTransport::envelope(4)]];
+        $t = new FakeTransport($cycles);
+
+        self::assertSame(4, $this->delivery($t, ['initTimeout' => 2.0, 'onInitFailure' => 'wait'])->obtain()?->generation);
+
+        self::assertNotSame([], $this->clock->sleeps);
+        foreach ($this->clock->sleeps as $i => $sleep) {
+            self::assertGreaterThanOrEqual($sleep + 6.0, $spy->extensions[$i] ?? 0.0, "sleep {$i} ({$sleep}s) plus a fetch is covered by the lock");
+        }
+    }
+
+    public function testRefreshIfDueReleasesTheSessionHookOnlyWhenItFetches(): void
+    {
+        $this->seed(5, 1.0);
+        $t = new FakeTransport([[['status' => 304, 'notModified' => true]]]);
+        $calls = 0;
+        $hook = static function () use (&$calls): void {
+            ++$calls;
+        };
+
+        $this->delivery($t)->refreshIfDue($hook);
+        self::assertSame(0, $calls, 'not due: the hook does not run');
+
+        $this->clock->advance(60.0);
+        $this->delivery($t)->refreshIfDue($hook);
+        self::assertSame(1, $calls);
+        self::assertCount(1, $t->calls);
+    }
+
+    public function testTheStoreRecordHoldsNoUrlCredentials(): void
+    {
+        $urls = ['https://user:s3cret@primary.example', 'https://user:s3cret@secondary.example'];
+        $t = new FakeTransport([[['status' => 200, 'envelope' => FakeTransport::envelope(5), 'etag' => '"e5"']]]);
+        $d = new Delivery($t, $this->store, $this->logger, $urls, new DeliveryConfig(), $this->clock, static fn(): float => 0.5);
+
+        $rec = $d->obtain();
+
+        self::assertSame(['https://primary.example' => '"e5"'], $rec?->etags);
+        self::assertStringNotContainsString('s3cret', serialize($this->store->load()));
+    }
+
+    public function testAnInitLoopRunsTheColdHookOnce(): void
+    {
+        $t = new FakeTransport([[['status' => 200, 'envelope' => FakeTransport::envelope(5)]]]);
+        $calls = 0;
+        $hook = static function () use (&$calls): void {
+            ++$calls;
+        };
+
+        $this->delivery($t)->obtain($hook);
+        $this->delivery($t)->obtain($hook);
+
+        self::assertSame(1, $calls, 'only the request that fetches from cold runs it');
+    }
+
     private function storeId(): string
     {
         self::assertInstanceOf(MemoryStore::class, $this->store);
 
         return $this->store->id;
+    }
+}
+
+/** Records each extendLock() and forwards everything to the wrapped store. */
+final class LockSpyStore implements SnapshotStore
+{
+    /** @var list<float> */
+    public array $extensions = [];
+
+    public function __construct(private readonly SnapshotStore $inner) {}
+
+    public function load(): ?StoreRecord
+    {
+        return $this->inner->load();
+    }
+
+    public function save(StoreRecord $record): void
+    {
+        $this->inner->save($record);
+    }
+
+    public function tryLock(): bool
+    {
+        return $this->inner->tryLock();
+    }
+
+    public function extendLock(float $seconds): void
+    {
+        $this->extensions[] = $seconds;
+        $this->inner->extendLock($seconds);
+    }
+
+    public function unlock(): void
+    {
+        $this->inner->unlock();
+    }
+
+    public function delete(): void
+    {
+        $this->inner->delete();
+    }
+
+    public function describe(): string
+    {
+        return $this->inner->describe();
     }
 }

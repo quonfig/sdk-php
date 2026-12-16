@@ -9,11 +9,16 @@ use Psr\Log\LoggerInterface;
 /**
  * Picks the snapshot store (plan D3):
  *   - storePath set: a file in that directory (the refresher mode, and
- *     what a deploy that shares one store between the CLI and FPM uses);
- *   - else APCu when it is enabled;
- *   - else a file under sys_get_temp_dir()/quonfig;
- *   - and when the chosen file store is not writable, one ERROR naming the
- *     path and reason, then process memory (never a fetch per request).
+ *     what a deploy that shares one store between the CLI and FPM uses),
+ *     backed by APCu, else the per-user temp-dir file;
+ *   - else APCu when it is enabled, backed by the per-user temp-dir file;
+ *   - else the per-user temp-dir file, sys_get_temp_dir()/quonfig-<uid>
+ *     (0700, files 0600).
+ * A store that cannot be written falls through to its backing store with
+ * one ERROR an hour per host (FallbackStore), so requests keep sharing a
+ * snapshot instead of each fetching. Only when nothing shared is writable
+ * does it log an ERROR and keep the snapshot in process memory, which
+ * carries over only in long-lived workers (see MemoryStore).
  *
  * @internal
  */
@@ -35,21 +40,51 @@ final class Stores
         return substr(hash('sha256', $sdkKey . "\n" . implode("\n", $apiUrls)), 0, 12);
     }
 
-    public static function select(?string $storePath, string $id, LoggerInterface $logger, int $lockTtl = 15): SnapshotStore
+    /** The private per-user file store under $base (sys_get_temp_dir() by default). */
+    public static function tempFileStore(string $base, string $id): FileStore
     {
-        if ($storePath === null && ApcuStore::available()) {
-            return new ApcuStore($id, $lockTtl);
+        $uid = \function_exists('posix_geteuid') ? posix_geteuid() : getmyuid();
+
+        return new FileStore(rtrim($base, '/') . '/quonfig-' . (int) $uid, $id, true);
+    }
+
+    public static function select(?string $storePath, string $id, LoggerInterface $logger, int $lockTtl = 15, ?string $tempBase = null): SnapshotStore
+    {
+        $temp = static function () use ($tempBase, $id): ?FileStore {
+            $store = self::tempFileStore($tempBase ?? sys_get_temp_dir(), $id);
+
+            return $store->probe() === null ? $store : null;
+        };
+        $apcu = ApcuStore::available() ? new ApcuStore($id, $lockTtl) : null;
+
+        if ($storePath !== null) {
+            $primary = new FileStore($storePath, $id);
+            $why = $primary->probe();
+            $backing = $apcu ?? $temp();
+        } elseif ($apcu !== null) {
+            $primary = $apcu;
+            $why = null;
+            $backing = $temp();
+        } else {
+            $primary = self::tempFileStore($tempBase ?? sys_get_temp_dir(), $id);
+            $why = $primary->probe();
+            $backing = null;
         }
-        $file = new FileStore($storePath ?? rtrim(sys_get_temp_dir(), '/') . '/quonfig', $id);
-        $why = $file->probe();
+
+        if ($backing !== null) {
+            return new FallbackStore($primary, $backing, $logger, $why !== null, $why ?? '');
+        }
         if ($why === null) {
-            return $file;
+            // Nothing shared to fall back to: a failed save keeps the
+            // snapshot for this process (long-lived workers) only.
+            return new FallbackStore($primary, new MemoryStore($id), $logger);
         }
-        if (!isset(self::$reported[$file->dir])) {
-            self::$reported[$file->dir] = true;
+        $dir = $primary->dir;
+        if (!isset(self::$reported[$dir])) {
+            self::$reported[$dir] = true;
             $logger->error(\sprintf(
-                '[quonfig] snapshot store %s is unusable (%s); keeping the snapshot in process memory instead, so each process fetches its own. Fix the permissions or set storePath to a writable directory shared by the processes on this host.',
-                $file->dir,
+                '[quonfig] snapshot store %s is unusable (%s) and neither APCu nor a private temp directory is available; keeping the snapshot in process memory instead, so under PHP-FPM every request fetches config. Fix the permissions, enable APCu, or set storePath to a writable directory shared by the processes on this host.',
+                $dir,
                 $why,
             ));
         }

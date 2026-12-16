@@ -18,7 +18,7 @@ final class StoreRecord
 {
     public ?ConfigEnvelope $envelope = null;
 
-    /** @var array<string, string> the last ETag per delivery URL */
+    /** @var array<string, string> the last ETag per delivery URL, without userinfo */
     public array $etags = [];
 
     /** Highest generation installed so far (0 before any, or unversioned). */
@@ -43,4 +43,7 @@ final class StoreRecord
 
     /** When the last staleness WARN was logged. */
     public ?float $staleWarnedAt = null;
+
+    /** When the ERROR for a store that cannot be written was last logged (FallbackStore). */
+    public ?float $storeErrorLoggedAt = null;
 }

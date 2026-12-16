@@ -5,9 +5,15 @@ declare(strict_types=1);
 namespace Quonfig\Internal\Store;
 
 /**
- * Process memory: the fallback when no shared store is writable (plan
+ * Process memory: the last resort when no shared store is writable (plan
  * section 1). Shared by every client in the process with the same id, so a
- * worker process still refreshes on a TTL rather than on every request.
+ * long-lived worker (Octane, RoadRunner, FrankenPHP worker mode, the CLI)
+ * still refreshes on a TTL rather than on every request.
+ *
+ * It does NOT help under PHP-FPM or mod_php: those reset every static
+ * between requests, so with no APCu and no writable directory each
+ * request starts cold and fetches. Nothing on such a host can carry state
+ * between requests; the ERROR Stores logs says how to fix it.
  *
  * @internal
  */
@@ -46,6 +52,13 @@ final class MemoryStore implements SnapshotStore
         $this->holding = true;
 
         return true;
+    }
+
+    public function extendLock(float $seconds): void {}
+
+    public function delete(): void
+    {
+        unset(self::$records[$this->id]);
     }
 
     public function unlock(): void

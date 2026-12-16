@@ -6,8 +6,11 @@ namespace Quonfig\Internal\Store;
 
 /**
  * APCu, shared by every worker of one FPM master. Keys live under their
- * own prefix with explicit TTLs. The lock is apcu_add() with a TTL, so a
- * holder killed mid-fetch frees it when the TTL ends.
+ * own prefix with explicit TTLs. The lock is apcu_add() of an owner token
+ * with a TTL, so a holder killed mid-fetch frees it when the TTL ends. A
+ * live holder that runs longer (an init loop under backoff) extends the
+ * TTL before each wait, and a holder whose TTL ran out never extends or
+ * deletes the lock someone else took since.
  *
  * @internal
  */
@@ -16,7 +19,8 @@ final class ApcuStore implements SnapshotStore
     /** The snapshot outlives any sane TTL; the TTL only bounds an abandoned key. */
     private const RECORD_TTL = 7 * 86400;
 
-    private bool $holding = false;
+    /** Our token while we hold the lock (pid plus random), else null. */
+    private ?string $token = null;
 
     public function __construct(
         public readonly string $id,
@@ -50,20 +54,42 @@ final class ApcuStore implements SnapshotStore
 
     public function tryLock(): bool
     {
-        if ($this->holding) {
+        if ($this->token !== null) {
             return true;
         }
-        $this->holding = apcu_add($this->key('lock'), getmypid(), $this->lockTtl);
+        $token = getmypid() . ':' . bin2hex(random_bytes(8));
+        if (!apcu_add($this->key('lock'), $token, $this->lockTtl)) {
+            return false;
+        }
+        $this->token = $token;
 
-        return $this->holding;
+        return true;
+    }
+
+    public function extendLock(float $seconds): void
+    {
+        if ($this->owns()) {
+            apcu_store($this->key('lock'), $this->token, max($this->lockTtl, (int) ceil($seconds)));
+        }
     }
 
     public function unlock(): void
     {
-        if ($this->holding) {
+        if ($this->owns()) {
             apcu_delete($this->key('lock'));
-            $this->holding = false;
         }
+        $this->token = null;
+    }
+
+    public function delete(): void
+    {
+        apcu_delete($this->key('snapshot'));
+    }
+
+    /** Whether the lock key still holds our token (our TTL has not run out). */
+    private function owns(): bool
+    {
+        return $this->token !== null && apcu_fetch($this->key('lock')) === $this->token;
     }
 
     public function describe(): string

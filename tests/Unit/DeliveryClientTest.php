@@ -220,4 +220,99 @@ final class DeliveryClientTest extends TestCase
         $record = (new FileStore($this->storePath, Stores::id('test-key', $urls)))->load();
         self::assertSame(4, $record?->generation);
     }
+
+    public function testAStoreThatCannotBeWrittenDoesNotFetchOnEveryRequest(): void
+    {
+        $p = $this->stub([['status' => 200, 'body' => self::envelope(3, 'hello')]]);
+        $urls = [$p->url(), $p->url()];
+        $key = 'unwritable-' . bin2hex(random_bytes(4));
+        $id = Stores::id($key, $urls);
+        mkdir($this->storePath, 0o700, true);
+        mkdir($this->storePath . '/' . $id . '.snapshot'); // the rename into place fails
+
+        try {
+            for ($i = 0; $i < 3; ++$i) {
+                self::assertSame('hello', $this->client(['sdkKey' => $key, 'apiUrls' => $urls])->getString('greeting'));
+            }
+
+            self::assertCount(1, $p->requests(), 'later requests read the fallback store');
+            $errors = array_values(array_filter($this->logger->records, static fn(array $r): bool => $r['level'] === LogLevel::ERROR));
+            self::assertCount(1, $errors);
+            self::assertStringContainsString('could not write the snapshot store', $errors[0]['message']);
+        } finally {
+            rmdir($this->storePath . '/' . $id . '.snapshot');
+            $fallback = Stores::tempFileStore(sys_get_temp_dir(), $id);
+            @unlink($fallback->path());
+            @unlink($fallback->dir . '/' . $id . '.lock');
+            if (\function_exists('apcu_delete')) {
+                apcu_delete('quonfig:v1:' . $id . ':snapshot');
+            }
+        }
+    }
+
+    public function testConfigurationWarningsAreLoggedOnceNotOnEveryRequest(): void
+    {
+        $p = $this->stub([['status' => 200, 'body' => self::envelope(1, 'x')]]);
+        $options = ['apiUrls' => [$p->url()], 'environment' => 'staging', 'initTimeout' => 5000, 'onInitFailure' => 'raise'];
+
+        $this->client($options);
+        $first = $this->warnings();
+        $this->client($options);
+        $this->client($options);
+
+        self::assertCount(4, $first, 'environment pin, single apiUrl, initTimeout <= hedge abort, deprecated alias');
+        self::assertSame($first, $this->warnings(), 'a request that finds a snapshot logs none of them again');
+    }
+
+    public function testThePostResponseRefreshReleasesTheSessionFirst(): void
+    {
+        $p = $this->stub([
+            ['status' => 200, 'body' => self::envelope(3, 'hello')],
+            ['status' => 500],
+            ['status' => 500],
+        ]);
+        $urls = [$p->url(), $p->url()];
+        // The child's session handler and logger both print, so the output
+        // shows whether the session was written and unlocked before the
+        // refresh (which fails here, so it logs a WARN).
+        $script = \sprintf(
+            <<<'PHP'
+                require %s;
+                final class H implements SessionHandlerInterface, SessionIdInterface, SessionUpdateTimestampHandlerInterface {
+                    public function open($p, $n): bool { return true; }
+                    public function create_sid(): string { return 'sid'; }
+                    public function validateId($id): bool { return true; }
+                    public function updateTimestamp($id, $d): bool { return true; }
+                    public function close(): bool { echo "[session-closed]"; return true; }
+                    public function read($id): string { return ''; }
+                    public function write($id, $d): bool { return true; }
+                    public function destroy($id): bool { return true; }
+                    public function gc($m): int|false { return 0; }
+                }
+                final class L extends Psr\Log\AbstractLogger {
+                    public function log($level, $message, array $context = []): void { if ($level !== 'debug') { echo "[{$level}]"; } }
+                }
+                // false: like the default files handler, the session closes at
+                // module shutdown, after every shutdown function.
+                session_set_save_handler(new H(), false);
+                ini_set('session.use_cookies', '0');
+                session_start();
+                $c = new Quonfig\Client(["sdkKey" => "test-key", "apiUrls" => %s, "storePath" => %s, "snapshotTtl" => 0, "telemetry" => false, "logger" => new L()]);
+                echo $c->getString("greeting");
+                PHP,
+            var_export(\dirname(__DIR__, 2) . '/vendor/autoload.php', true),
+            var_export($urls, true),
+            var_export($this->storePath, true),
+        );
+        $file = $this->storePath . '-child.php';
+        file_put_contents($file, "<?php\n" . $script);
+        try {
+            $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($file) . ' 2>&1');
+        } finally {
+            unlink($file);
+        }
+
+        self::assertCount(3, $p->requests(), 'the refresh ran at shutdown');
+        self::assertSame('hello[session-closed][warning]', $out);
+    }
 }

@@ -90,9 +90,6 @@ final class Client
 
     private const HEDGE_ABORT = 6.0;
 
-    /** @var array<string, true> deprecated onInitFailure spellings already warned about */
-    private static array $aliasWarned = [];
-
     /** @var array<int, true> clients (by Delivery object id) with a post-response refresh scheduled */
     private static array $scheduled = [];
 
@@ -191,23 +188,27 @@ final class Client
             throw new QuonfigException('no sdkKey or dataDir: set the sdkKey option (or QUONFIG_BACKEND_SDK_KEY) to fetch config from Quonfig, or dataDir (or QUONFIG_DIR) to evaluate a workspace directory');
         }
 
-        if ($onInitFailure !== self::ON_INIT_FAILURE[$onInitFailure] && !isset(self::$aliasWarned[$onInitFailure])) {
-            self::$aliasWarned[$onInitFailure] = true;
-            $logger->warning(\sprintf('[quonfig] onInitFailure "%s" is deprecated; use "%s"', $onInitFailure, self::ON_INIT_FAILURE[$onInitFailure]));
+        // Configuration warnings. Other SDKs log these once per process at
+        // init; under FPM the constructor runs on every request, so they
+        // are logged only by the request that fetches from cold (once per
+        // host per cold start), not by every request that finds a snapshot.
+        $warnings = [];
+        if ($onInitFailure !== self::ON_INIT_FAILURE[$onInitFailure]) {
+            $warnings[] = \sprintf('[quonfig] onInitFailure "%s" is deprecated; use "%s"', $onInitFailure, self::ON_INIT_FAILURE[$onInitFailure]);
         }
         if ($environment !== null) {
-            $logger->warning(\sprintf('[quonfig] environment "%s" was set but the client is in delivery (SDK-key) mode; the active environment is determined by the SDK key, so this setting is ignored (it applies only when loading from a local data dir)', $environment));
+            $warnings[] = \sprintf('[quonfig] environment "%s" was set but the client is in delivery (SDK-key) mode; the active environment is determined by the SDK key, so this setting is ignored (it applies only when loading from a local data dir)', $environment);
         }
         if ($apiUrls === null) {
             $domain = getenv('QUONFIG_DOMAIN');
             $domain = \is_string($domain) && $domain !== '' ? $domain : self::DEFAULT_DOMAIN;
             $apiUrls = ["https://primary.{$domain}", "https://secondary.{$domain}"];
         } elseif (\count($apiUrls) < 2) {
-            $logger->warning('[quonfig] explicit apiUrls disables automatic failover to the secondary; pass both primary and secondary URLs to keep it');
+            $warnings[] = '[quonfig] explicit apiUrls disables automatic failover to the secondary; pass both primary and secondary URLs to keep it';
         }
         /** @var list<string> $apiUrls */
         if ($initTimeout > 0 && $initTimeout / 1000 <= self::HEDGE_ABORT) {
-            $logger->warning(\sprintf('[quonfig] initTimeout (%dms) <= the config-fetch hedge abort (%dms); a slow primary may be cut before it can answer', (int) $initTimeout, (int) (self::HEDGE_ABORT * 1000)));
+            $warnings[] = \sprintf('[quonfig] initTimeout (%dms) <= the config-fetch hedge abort (%dms); a slow primary may be cut before it can answer', (int) $initTimeout, (int) (self::HEDGE_ABORT * 1000));
         }
 
         $this->ttl = $ttl / 1000;
@@ -228,7 +229,11 @@ final class Client
             ),
             new SystemClock(),
         );
-        $this->record = $delivery->obtain();
+        $this->record = $delivery->obtain(static function () use ($warnings, $logger): void {
+            foreach ($warnings as $warning) {
+                $logger->warning($warning);
+            }
+        });
         $this->adopt($this->record?->envelope);
         $this->nextStoreCheck = microtime(true) + $this->ttl;
         if ($delivery->refreshDue()) {
@@ -375,7 +380,16 @@ final class Client
                     @fastcgi_finish_request();
                 }
                 try {
-                    $delivery->refreshIfDue();
+                    // A refresh can take seconds during an outage. Write and
+                    // unlock the PHP session first (only when this request
+                    // will fetch), or the user's next request blocks on
+                    // session_start() behind it: the session module closes
+                    // it only after every shutdown function.
+                    $delivery->refreshIfDue(static function (): void {
+                        if (session_status() === PHP_SESSION_ACTIVE) {
+                            session_write_close();
+                        }
+                    });
                 } catch (\Throwable) {
                     // Never surface from shutdown; the next request retries.
                 }

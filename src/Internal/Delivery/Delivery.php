@@ -77,9 +77,13 @@ final class Delivery
      * its age; or, on a cold host, the init loop's. Null under continue
      * when no snapshot could be had.
      *
+     * @param (\Closure(): void)|null $onCold runs once, before the init
+     *                                   loop fetches from cold (the place for
+     *                                   once-per-host startup warnings)
+     *
      * @throws InitFailed under fail (InitializationTimeout for a timeout)
      */
-    public function obtain(): ?StoreRecord
+    public function obtain(?\Closure $onCold = null): ?StoreRecord
     {
         $record = $this->store->load() ?? new StoreRecord();
         if ($record->envelope !== null) {
@@ -88,7 +92,7 @@ final class Delivery
             return $record;
         }
 
-        return $this->coldInit($record);
+        return $this->coldInit($record, $onCold);
     }
 
     /** Whether a refresh is due (a stale snapshot, outside any failure window). */
@@ -100,16 +104,25 @@ final class Delivery
     /**
      * Refresh when due, if no other process is refreshing (non-blocking on
      * the lock). Run after the response.
+     *
+     * @param (\Closure(): void)|null $beforeFetch runs only when this call
+     *                                        will fetch (due, lock taken)
      */
-    public function refreshIfDue(): ?StoreRecord
+    public function refreshIfDue(?\Closure $beforeFetch = null): ?StoreRecord
     {
         if (!$this->refreshDue() || !$this->store->tryLock()) {
             return null;
         }
         try {
             $record = $this->store->load() ?? new StoreRecord();
+            if (!$this->due($record)) {
+                return null;
+            }
+            if ($beforeFetch !== null) {
+                $beforeFetch();
+            }
 
-            return $this->due($record) ? $this->refreshCycle($record) : null;
+            return $this->refreshCycle($record);
         } finally {
             $this->store->unlock();
         }
@@ -151,8 +164,12 @@ final class Delivery
     // Cold host
     // ------------------------------------------------------------------
 
-    /** @throws InitFailed */
-    private function coldInit(StoreRecord $record): ?StoreRecord
+    /**
+     * @param (\Closure(): void)|null $onCold
+     *
+     * @throws InitFailed
+     */
+    private function coldInit(StoreRecord $record, ?\Closure $onCold): ?StoreRecord
     {
         $mode = $this->config->onInitFailure;
         $failure = $record->failure;
@@ -179,7 +196,7 @@ final class Delivery
             $this->clock->sleep(self::LOCK_POLL);
         }
         try {
-            return $this->initLoop();
+            return $this->initLoop($onCold);
         } finally {
             $this->store->unlock();
         }
@@ -218,13 +235,18 @@ final class Delivery
     /**
      * The init loop, under the refresh lock.
      *
+     * @param (\Closure(): void)|null $onCold
+     *
      * @throws InitFailed
      */
-    private function initLoop(): ?StoreRecord
+    private function initLoop(?\Closure $onCold): ?StoreRecord
     {
         $record = $this->store->load() ?? new StoreRecord();
         if ($record->envelope !== null) {
             return $record; // another process installed while we waited
+        }
+        if ($onCold !== null) {
+            $onCold();
         }
         $mode = $this->config->onInitFailure;
         $timeout = $this->config->initTimeout;
@@ -315,6 +337,10 @@ final class Delivery
             if (!$timedOut && $deadline !== null) {
                 $sleep = min($sleep, max(0.0, $deadline - $this->clock->now()));
             }
+            // An APCu lock has a TTL sized for one fetch; keep it through the
+            // wait and the next fetch so no second process starts its own
+            // init loop while this one is alive.
+            $this->store->extendLock($sleep + 2 * $this->config->hedgeAbort + 3);
             $this->clock->sleep($sleep);
 
             if ($timedOut && $mode === 'wait' && $this->clock->now() - $lastWaitWarn >= self::WAIT_PROGRESS_EVERY) {
@@ -466,7 +492,7 @@ final class Delivery
         $etags = [];
         foreach ($this->urls as $url) {
             // A cold store sends no If-None-Match: a 304 would give it nothing.
-            $etags[] = $record->envelope !== null ? ($record->etags[$url] ?? null) : null;
+            $etags[] = $record->envelope !== null ? ($record->etags[Urls::redact($url)] ?? null) : null;
         }
 
         $this->transport->fetch(
@@ -501,7 +527,7 @@ final class Delivery
                     ++$record->installCount;
                     $record->resolvedFrom = $leg->index === 0 ? 'primary' : 'secondary';
                     if ($leg->etag !== null) {
-                        $record->etags[$leg->url] = $leg->etag;
+                        $record->etags[Urls::redact($leg->url)] = $leg->etag;
                     }
                     $outcome->installed = true;
                 } elseif ($generation > 0 && $generation === $record->generation && $leg->etag !== null) {
@@ -509,7 +535,7 @@ final class Delivery
                     // strictly older or gen<=0 payload leaves the previous
                     // ETag in place (rollback), so a repaired same-sha
                     // response is not stuck behind 304s.
-                    $record->etags[$leg->url] = $leg->etag;
+                    $record->etags[Urls::redact($leg->url)] = $leg->etag;
                 }
                 $this->persist($record);
             },

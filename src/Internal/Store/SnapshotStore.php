@@ -24,7 +24,16 @@ interface SnapshotStore
      */
     public function tryLock(): bool;
 
+    /**
+     * Keep a held lock for at least $seconds more (an APCu lock's TTL);
+     * a no-op when the lock is not ours any more or has no TTL.
+     */
+    public function extendLock(float $seconds): void;
+
     public function unlock(): void;
+
+    /** Remove the stored record, if any. */
+    public function delete(): void;
 
     /** "apcu", "file <path>" or "memory", for logs. */
     public function describe(): string;
