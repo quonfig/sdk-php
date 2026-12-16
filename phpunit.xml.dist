@@ -33,6 +33,13 @@
             <file>tests/Integration/PostTest.php</file>
             <file>tests/Integration/TelemetryTest.php</file>
         </testsuite>
+        <!--
+            Replays integration-test-data corpus/golden-v1 (same checkout as
+            the integration suite) and pins sdk-php's own output hash.
+        -->
+        <testsuite name="golden">
+            <directory>tests/Golden</directory>
+        </testsuite>
     </testsuites>
     <source>
         <include>

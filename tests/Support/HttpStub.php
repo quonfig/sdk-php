@@ -46,6 +46,14 @@ final class HttpStub
             throw new \RuntimeException('could not start php -S');
         }
         $stub = new self($dir, $port, $process);
+        // A fatal error (out of memory, timeout) skips destructors, and a
+        // leftover `php -S` keeps the parent's pipes open, which can hang
+        // PHPUnit. Shutdown functions still run then. The weak reference
+        // keeps this from holding every stub alive until the process ends.
+        $weak = \WeakReference::create($stub);
+        register_shutdown_function(static function () use ($weak): void {
+            $weak->get()?->stop();
+        });
         $deadline = microtime(true) + 5.0;
         while (microtime(true) < $deadline) {
             $sock = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.1);
@@ -88,6 +96,28 @@ final class HttpStub
         }
 
         return $out;
+    }
+
+    /**
+     * How many requests of $method the stub received, without holding the
+     * bodies in memory (telemetry POSTs can be megabytes each).
+     */
+    public function countRequests(string $method): int
+    {
+        $n = 0;
+        $fh = fopen($this->dir . '/requests.jsonl', 'r');
+        if ($fh === false) {
+            return 0;
+        }
+        while (($line = fgets($fh)) !== false) {
+            $r = json_decode($line, true);
+            if (\is_array($r) && ($r['method'] ?? null) === $method) {
+                ++$n;
+            }
+        }
+        fclose($fh);
+
+        return $n;
     }
 
     public function stop(): void
