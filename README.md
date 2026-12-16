@@ -279,15 +279,18 @@ definition. On a warm host the constructor only reads the shared snapshot.
 Under mod_php and the CLI there is no `fastcgi_finish_request()`, so a due
 refresh runs at the end of the request or script, bounded by `initTimeout`.
 
-### Octane, RoadRunner, FrankenPHP worker mode
+### Octane, RoadRunner, FrankenPHP worker mode, queue workers
 
-Build the client once per worker and share it. It holds no per-request
+This section covers any long-lived PHP process: Octane, RoadRunner and
+FrankenPHP workers, and CLI queue workers or daemons. Build the client once
+per process and share it. It holds no per-request
 state; use `withContext()` for request context.
 
 A long-lived worker re-reads the shared store every `snapshotTtl`, so it picks
 up a snapshot any other process on the host refreshed. It does not refresh on
-its own until the worker exits, so call `refresh()` from a hook that runs
-after the response, on your own timer:
+its own until the process exits, so call `refresh()` on your own timer: in a
+web worker from a hook that runs after the response, in a queue worker between
+jobs:
 
 ```php
 use Illuminate\Support\Facades\Event;
