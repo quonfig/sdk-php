@@ -1,0 +1,72 @@
+name: Test
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Check names are what the main-ssdlc ruleset requires, so keep them
+    # stable: "Test (PHP 8.2)" ... "Test (PHP 8.5)" and
+    # "Test (PHP 8.2, prefer-lowest)".
+    name: Test (PHP ${{ matrix.php }}${{ matrix.dependencies == 'lowest' && ', prefer-lowest' || '' }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # PHP 8.2 is the floor (plan D4). 8.6 is nightly-only in setup-php
+        # 2.40.0; add it once it is stable there.
+        php: ['8.2', '8.3', '8.4', '8.5']
+        dependencies: ['highest']
+        include:
+          # The lowest versions our composer.json constraints allow, on the
+          # floor PHP, so a constraint that is too loose fails here and not
+          # in a customer's composer install.
+          - php: '8.2'
+            dependencies: 'lowest'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Set up PHP ${{ matrix.php }}
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962  # 2.40.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: curl, json
+          coverage: none
+          tools: composer:v2
+
+      - name: Validate composer.json
+        run: composer validate --strict
+
+      # composer.lock is committed so the ssdlc / deps scan sees our
+      # dependency tree (composer never ships a library's lock to customers).
+      # It is resolved for config.platform.php 8.2, the floor:
+      #   - PHP 8.2 highest installs exactly the lock, so the lock is exercised.
+      #   - PHP 8.3+ drop the platform pin and resolve fresh for their version.
+      #   - prefer-lowest resolves the lowest versions our constraints allow.
+      - name: Install dependencies (${{ matrix.dependencies }})
+        run: |
+          if [ "${{ matrix.dependencies }}" = "lowest" ]; then
+            composer update --prefer-lowest --prefer-stable --no-interaction --no-progress
+          elif [ "${{ matrix.php }}" = "8.2" ]; then
+            composer install --no-interaction --no-progress
+          else
+            composer config --unset platform.php
+            composer update --no-interaction --no-progress
+          fi
+
+      - name: PHPUnit
+        run: vendor/bin/phpunit
+
+      - name: PHPStan (level max on src/)
+        run: vendor/bin/phpstan analyse --no-progress
+
+      # php-cs-fixer recommends running on the project's minimum PHP, so the
+      # style gate runs once, on the 8.2 highest-deps job.
+      - name: php-cs-fixer (dry run)
+        if: matrix.php == '8.2' && matrix.dependencies == 'highest'
+        run: vendor/bin/php-cs-fixer fix --dry-run --diff
