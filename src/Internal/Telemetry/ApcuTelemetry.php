@@ -24,7 +24,7 @@ use Quonfig\Internal\Clock;
  * stable per store.
  *
  * A slot whose writer had taken its number but not yet stored it is
- * retried at the next compaction. Known undercount (documented): windows
+ * looked for again at each compaction, for up to 10s. Known undercount (documented): windows
  * are lost when APCu is wiped (a deploy, an FPM reload, a full-cache
  * expunge), or when requests outrun compaction by more than RING slots.
  *
@@ -43,7 +43,10 @@ final class ApcuTelemetry extends Telemetry
 
     private const LOCK_TTL = 30;
     private const SLOT_TTL = 3600;
-    private const MAX_LATE = 256;
+    private const MAX_LATE = 1024;
+
+    /** How long a numbered slot may stay unstored before it counts as lost. */
+    private const LATE_GRACE = 10.0;
 
     private bool $shutdownRegistered = false;
 
@@ -123,12 +126,12 @@ final class ApcuTelemetry extends Telemetry
         }
         $local->seen = []; // the rate limit is the shared window's
         $seq = $this->key('seq');
-        $n = apcu_inc($seq, 1, $ok);
-        if (!$ok || !\is_int($n)) {
+        $n = self::int(apcu_inc($seq, 1, $ok));
+        if (!$ok || $n === null) {
             apcu_add($seq, 0, 0);
-            $n = apcu_inc($seq, 1, $ok);
+            $n = self::int(apcu_inc($seq, 1, $ok));
         }
-        if (!$ok || !\is_int($n)) {
+        if (!$ok || $n === null) {
             return false;
         }
         $stored = apcu_store($this->slotKey($n), serialize([$n, $local]), self::SLOT_TTL);
@@ -184,31 +187,41 @@ final class ApcuTelemetry extends Telemetry
         $consumed = apcu_fetch($this->key('consumed'));
         $consumed = \is_int($consumed) && $consumed <= $seq ? $consumed : 0; // a wiped counter restarts at 0
         $late = apcu_fetch($this->key('late'));
-        $late = \is_array($late) ? array_values(array_filter($late, 'is_int')) : [];
+        $late = \is_array($late) ? $late : [];
 
         $from = max($consumed + 1, $seq - self::RING + 1);
         $lost = $from - $consumed - 1;
-        $stillLate = [];
-        $indexes = $late;
+        $indexes = array_keys($late);
         for ($i = $from; $i <= $seq; ++$i) {
             $indexes[] = $i;
         }
-        $firstNew = \count($late);
-        foreach ($indexes as $pos => $i) {
+        $stillLate = [];
+        foreach ($indexes as $i) {
+            if (!\is_int($i)) {
+                continue;
+            }
             $data = apcu_fetch($this->slotKey($i), $ok);
             $slot = $ok && \is_string($data) ? @unserialize($data, ['allowed_classes' => [Window::class]]) : null;
-            if (\is_array($slot) && ($slot[0] ?? null) === $i && ($slot[1] ?? null) instanceof Window) {
-                $shared->merge($slot[1], $now);
+            [$n, $window] = \is_array($slot) ? [self::int($slot[0] ?? null), $slot[1] ?? null] : [null, null];
+            if ($n === $i && $window instanceof Window) {
+                $shared->merge($window, $now);
                 apcu_delete($this->slotKey($i));
-            } elseif ($pos >= $firstNew && (!\is_array($slot) || $slot[0] < $i)) {
-                $stillLate[] = $i; // numbered but not stored yet: next time
+            } elseif ($n !== null && $n > $i) {
+                ++$lost; // overwritten: requests outran compaction by RING
             } else {
-                ++$lost;
+                // Numbered but not stored yet (its writer was descheduled
+                // between the two calls): look again until LATE_GRACE.
+                $since = $late[$i] ?? $now;
+                if ($now - (\is_float($since) ? $since : $now) < self::LATE_GRACE) {
+                    $stillLate[$i] = \is_float($since) ? $since : $now;
+                } else {
+                    ++$lost;
+                }
             }
         }
         if (\count($stillLate) > self::MAX_LATE) {
             $lost += \count($stillLate) - self::MAX_LATE;
-            $stillLate = \array_slice($stillLate, -self::MAX_LATE);
+            $stillLate = \array_slice($stillLate, -self::MAX_LATE, null, true);
         }
         apcu_store($this->key('consumed'), $seq, 0);
         apcu_store($this->key('late'), $stillLate, 0);
@@ -280,6 +293,11 @@ final class ApcuTelemetry extends Telemetry
     public function __destruct()
     {
         $this->close();
+    }
+
+    private static function int(mixed $v): ?int
+    {
+        return \is_int($v) ? $v : null;
     }
 
     private function slotKey(int $n): string

@@ -205,7 +205,7 @@ final class TelemetryTest extends TestCase
         self::assertSame(ApcuTelemetry::COMPACT_EVERY, $late);
         $request()->close(); // COMPACT_EVERY + 1 pending: compacts
         self::assertSame(ApcuTelemetry::COMPACT_EVERY + 1, apcu_fetch("quonfig:v1:tel:{$store}:consumed"));
-        self::assertSame([$late], apcu_fetch("quonfig:v1:tel:{$store}:late"));
+        self::assertSame([$late], array_keys((array) apcu_fetch("quonfig:v1:tel:{$store}:late")));
 
         // The late writer stores its slot; the next compaction takes it.
         $w = new Window();

@@ -183,13 +183,15 @@ final class Client
         /** @var 'none'|'shapes_only'|'periodic_example' $contextUploadMode */
         $domain = getenv('QUONFIG_DOMAIN');
         $domain = \is_string($domain) && $domain !== '' ? $domain : self::DEFAULT_DOMAIN;
-        $telemetryUrl = $options['telemetryUrl'] ?? '';
+        $telemetryUrl = self::stringOrEmpty($options['telemetryUrl'] ?? null);
         $telemetryUrl = $telemetryUrl !== '' ? $telemetryUrl : "https://telemetry.{$domain}";
+        $telemetryOn = ($options['telemetry'] ?? true) === true;
+        $collectSummaries = ($options['collectEvaluationSummaries'] ?? true) === true;
         $makeTelemetry = static fn(?string $sdkKey, string $storeId): ?Telemetry => TelemetryFactory::create(
-            $options['telemetry'] ?? true,
+            $telemetryOn,
             $sdkKey,
             $telemetryUrl,
-            $options['collectEvaluationSummaries'] ?? true,
+            $collectSummaries,
             $contextUploadMode,
             $storeId,
             $logger,
@@ -477,6 +479,11 @@ final class Client
         }
 
         return (float) $value;
+    }
+
+    private static function stringOrEmpty(mixed $v): string
+    {
+        return \is_string($v) ? $v : '';
     }
 
     /**

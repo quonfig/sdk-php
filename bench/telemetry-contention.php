@@ -96,7 +96,10 @@ for ($w = 0; $w < $workers; ++$w) {
             $t1 = hrtime(true);
             $t->afterResponse(false);
             $after[] = (hrtime(true) - $t1) / 1e6;
-            usleep(mt_rand(0, 2000)); // the rest of a request
+            // The rest of the request (5-15ms, the scale of a real one). Far
+            // shorter keeps 200 workers runnable on a 4-CPU runner, and the
+            // latencies measure the run queue, not the shared window.
+            usleep(mt_rand(5000, 15000));
         }
         file_put_contents("{$out}/" . getmypid() . '.json', json_encode(['append' => $append, 'after' => $after]));
         exit(0);

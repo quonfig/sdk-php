@@ -33,7 +33,7 @@ final class CountingLogger extends AbstractLogger
             ++$this->warnings;
         }
         if (\is_string($message) || $message instanceof \Stringable) {
-            $this->inner->log($level, $message, $context);
+            $this->inner->log($level, (string) $message, $context);
         }
     }
 }

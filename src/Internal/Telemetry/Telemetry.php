@@ -254,7 +254,7 @@ abstract class Telemetry
         }
         if ($v instanceof \Stringable) {
             try {
-                return [true, (string) $v];
+                return [true, $v->__toString()];
             } catch (\Throwable) {
                 return [false, null];
             }
