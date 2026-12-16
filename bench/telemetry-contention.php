@@ -18,7 +18,7 @@ declare(strict_types=1);
 // The p99 is printed beside a control: a window of the same shape
 // serialized and read back in process memory, with no APCu. On the 4-CPU
 // CI runner the control's p99 stays under 0.2ms while the append's p99
-// runs 4-34ms, so the tail is APCu (its cache-wide lock, contended by the
+// runs 4-51ms, so the tail is APCu (its cache-wide lock, contended by the
 // other workers' appends and the compaction), not the scheduler. The p99
 // is reported, not gated: whether that tail is acceptable for T2 as the
 // default is an open review question (qfg-mbxe1.11).
