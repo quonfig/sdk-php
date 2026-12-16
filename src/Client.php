@@ -212,7 +212,7 @@ final class Client
 
         $this->ttl = $ttl / 1000;
         $store = Stores::select($storePath, Stores::id($sdkKey, $apiUrls), $logger, (int) ceil(2 * self::HEDGE_ABORT + 3));
-        $this->delivery = new Delivery(
+        $this->delivery = $delivery = new Delivery(
             new CurlTransport($sdkKey, $logger),
             $store,
             $logger,
@@ -228,10 +228,10 @@ final class Client
             ),
             new SystemClock(),
         );
-        $this->record = $this->delivery->obtain();
+        $this->record = $delivery->obtain();
         $this->adopt($this->record?->envelope);
         $this->nextStoreCheck = microtime(true) + $this->ttl;
-        if ($this->delivery->refreshDue()) {
+        if ($delivery->refreshDue()) {
             $this->scheduleRefresh();
         }
     }
@@ -313,11 +313,12 @@ final class Client
 
     private function engine(): Engine
     {
-        if ($this->delivery !== null && microtime(true) >= $this->nextStoreCheck) {
+        $delivery = $this->delivery;
+        if ($delivery !== null && microtime(true) >= $this->nextStoreCheck) {
             // A long-lived process re-reads the shared store once per TTL.
             $this->nextStoreCheck = microtime(true) + $this->ttl;
-            $this->take($this->delivery->store()->load());
-            if ($this->delivery->refreshDue()) {
+            $this->take($delivery->store()->load());
+            if ($delivery->refreshDue()) {
                 $this->scheduleRefresh();
             }
         }

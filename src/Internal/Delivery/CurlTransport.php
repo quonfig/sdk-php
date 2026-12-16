@@ -87,7 +87,7 @@ final class CurlTransport implements Transport
                     if ($leg === null) {
                         continue;
                     }
-                    unset($pending[spl_object_id($handle)]);
+                    unset($pending[spl_object_id($leg->handle)]);
                     curl_multi_remove_handle($mh, $leg->handle);
                     $result = $this->finish($leg, $urls[$leg->index], \is_int($info['result']) ? $info['result'] : -1);
                     $onLeg($result);
@@ -174,8 +174,11 @@ final class CurlTransport implements Transport
                 return \strlen($data);
             },
         ]);
-        if (\defined('CURLOPT_PROTOCOLS_STR')) {
-            curl_setopt($ch, CURLOPT_PROTOCOLS_STR, 'http,https');
+        // CURLOPT_PROTOCOLS_STR (curl 7.85+, PHP 8.3+); read through
+        // constant() so 8.2 (no such constant) still analyses and runs.
+        $protocolsStr = \defined('CURLOPT_PROTOCOLS_STR') ? \constant('CURLOPT_PROTOCOLS_STR') : null;
+        if (\is_int($protocolsStr)) {
+            curl_setopt($ch, $protocolsStr, 'http,https');
         } else {
             curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
         }
