@@ -1,0 +1,254 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Quonfig\Internal;
+
+use Psr\Log\LoggerInterface;
+use Quonfig\EvaluationDetails;
+use Quonfig\Exception\MissingDefault;
+use Quonfig\Exception\MissingEnvVar;
+use Quonfig\Exception\QuonfigException;
+use Quonfig\Exception\UnableToCoerce;
+use Quonfig\Exception\UnableToDecrypt;
+use Quonfig\Internal\Envelope\ConfigEnvelope;
+use Quonfig\Internal\Envelope\ConfigType;
+use Quonfig\Internal\Envelope\Value;
+use Quonfig\Internal\Envelope\ValueType;
+use Quonfig\Internal\Evaluator\ContextSet;
+use Quonfig\Internal\Evaluator\EvalMatch;
+use Quonfig\Internal\Evaluator\Evaluator;
+use Quonfig\Internal\Qf1\Reader;
+
+/**
+ * The read path shared by Client and BoundClient: evaluate, resolve and
+ * convert one key, then apply the caller's default or the onNoDefault
+ * policy (the typed-getter contract, qfg-zvyy, as in sdk-node).
+ *
+ * "No value" is a missing key, a flag with no matching rule, a value of
+ * another type, a malformed stored or ENV_VAR value, an unset ENV_VAR or a
+ * decryption failure. It returns the caller's default when one is passed.
+ * Without one, onNoDefault decides: "error" throws (MissingDefault for a
+ * missing key, else the failure's own class), "warn" and "ignore" return
+ * null. Every failure but a missing key logs one WARN per key; it names the
+ * key, never the value.
+ *
+ * @internal
+ */
+final class Engine
+{
+    private readonly Evaluator $evaluator;
+
+    private readonly Resolver $resolver;
+
+    /** @var array<string, true> keys already warned about */
+    private array $warned = [];
+
+    /** @var array<string, true> keys already warned about a missing hash property */
+    private array $hashWarned = [];
+
+    /** @param 'error'|'warn'|'ignore' $onNoDefault */
+    public function __construct(
+        private readonly ConfigEnvelope $envelope,
+        public readonly ContextSet $globalContext,
+        private readonly string $onNoDefault,
+        private readonly LoggerInterface $logger,
+    ) {
+        $this->evaluator = new Evaluator($envelope->configs);
+        $this->resolver = new Resolver(new Reader(
+            static fn(string $name): string|false => getenv($name),
+            fn(string $msg) => $this->logger->warning('[quonfig] ' . $msg),
+        ));
+    }
+
+    /**
+     * One typed read.
+     *
+     * @param array<mixed>|null $context per-call context
+     *
+     * @throws QuonfigException under onNoDefault "error" with no default (a
+     *                          bad per-call context or an unexpected error is
+     *                          wrapped in a plain QuonfigException)
+     */
+    public function read(string $key, ContextSet $bound, ?array $context, mixed $default, ValueType $want): mixed
+    {
+        $hasDefault = !$default instanceof NoDefault;
+        try {
+            $value = $this->resolveForRead($key, $this->contextFor($bound, $context));
+            if ($value === null) {
+                return $this->noValue($key, $hasDefault ? $default : null, $hasDefault);
+            }
+            if ($value->malformed) {
+                throw self::malformed($key, $value);
+            }
+
+            return Resolver::convert($key, $value, $want);
+        } catch (MissingDefault $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            // A Quonfig read failure, or anything unexpected (a bad per-call
+            // context, a bug): never escapes when a default was passed.
+            $failure = $e instanceof QuonfigException ? $e : new QuonfigException($e->getMessage(), 0, $e);
+            $this->warnOnce($key, $failure->getMessage(), $hasDefault
+                ? "returning the caller's default"
+                : ($this->onNoDefault === 'error' ? 'no default was passed, so the read throws (onNoDefault "error")' : 'no default was passed, returning null'));
+            if ($hasDefault) {
+                return $default;
+            }
+            if ($this->onNoDefault === 'error') {
+                throw $failure;
+            }
+
+            return null;
+        }
+    }
+
+    /**
+     * featureIsOn: a bool flag's value. Never throws; anything else is
+     * false (and logs once per key, except a missing key under "ignore").
+     *
+     * @param array<mixed>|null $context
+     */
+    public function featureIsOn(string $key, ContextSet $bound, ?array $context): bool
+    {
+        try {
+            $value = $this->resolveForRead($key, $this->contextFor($bound, $context));
+            if ($value === null) {
+                if ($this->onNoDefault !== 'ignore') {
+                    $this->warnOnce($key, "no value found for key \"{$key}\"", 'returning false');
+                }
+
+                return false;
+            }
+            if ($value->malformed) {
+                throw self::malformed($key, $value);
+            }
+
+            return Resolver::convert($key, $value, ValueType::Bool) === true;
+        } catch (\Throwable $e) {
+            $this->warnOnce($key, $e->getMessage(), 'returning false');
+
+            return false;
+        }
+    }
+
+    /**
+     * The value in its stored form (no type check or conversion), with the
+     * reason it was chosen. Never throws.
+     *
+     * @param array<mixed>|null $context
+     */
+    public function evaluateDetails(string $key, ContextSet $bound, ?array $context): EvaluationDetails
+    {
+        try {
+            $config = $this->envelope->configs[$key] ?? null;
+            if ($config === null) {
+                return new EvaluationDetails(null, 'ERROR', 'FLAG_NOT_FOUND', "no value found for key \"{$key}\"");
+            }
+            $match = $this->match($key, $this->contextFor($bound, $context));
+            if ($match === null) {
+                return new EvaluationDetails(null, 'DEFAULT');
+            }
+            // The stored form: a malformed stored number is reported as
+            // stored, as in sdk-node and sdk-go (only typed reads check it).
+            $value = $this->resolver->resolve($match->value, $config);
+        } catch (UnableToCoerce $e) {
+            return new EvaluationDetails(null, 'ERROR', 'PARSE_ERROR', $e->getMessage());
+        } catch (\Throwable $e) {
+            return new EvaluationDetails(null, 'ERROR', 'GENERAL', $e->getMessage());
+        }
+        $reason = match (true) {
+            $match->isWeighted => 'SPLIT',
+            $match->static => 'STATIC',
+            default => 'TARGETING_MATCH',
+        };
+
+        return new EvaluationDetails($value->value instanceof Envelope\WeightedValues ? null : $value->value, $reason);
+    }
+
+    /** @return list<string> */
+    public function keys(): array
+    {
+        return array_map('strval', array_keys($this->envelope->configs));
+    }
+
+    /** @param array<mixed>|null $context */
+    private function contextFor(ContextSet $bound, ?array $context): ContextSet
+    {
+        $merged = $this->globalContext->mergedWith($bound);
+
+        return $context === null ? $merged : $merged->mergedWith(ContextSet::from($context));
+    }
+
+    /**
+     * The resolved value of $key, or null for a missing key or no match.
+     *
+     * @throws MissingEnvVar
+     * @throws UnableToCoerce
+     * @throws UnableToDecrypt
+     */
+    private function resolveForRead(string $key, ContextSet $context): ?Value
+    {
+        $config = $this->envelope->configs[$key] ?? null;
+        if ($config === null) {
+            return null;
+        }
+        $match = $this->match($key, $context);
+        if ($match === null) {
+            return null;
+        }
+
+        return $this->resolver->resolve($match->value, $config);
+    }
+
+    private function match(string $key, ContextSet $context): ?EvalMatch
+    {
+        $config = $this->envelope->configs[$key];
+        $match = $this->evaluator->evaluate($config, $context);
+        if ($match?->missingHashProperty !== null && $config->type !== ConfigType::LogLevel && !isset($this->hashWarned[$key])) {
+            $this->hashWarned[$key] = true;
+            $this->logger->warning(\sprintf(
+                '[quonfig] weighted value of "%s" hashes by "%s", which is missing from context; hashing an empty value instead',
+                $key,
+                $match->missingHashProperty,
+            ));
+        }
+
+        return $match;
+    }
+
+    private static function malformed(string $key, Value $value): UnableToCoerce
+    {
+        return new UnableToCoerce(\sprintf('config "%s" has a malformed %s value', $key, $value->typeName));
+    }
+
+    /** A missing key or no match: the default, else the onNoDefault policy. */
+    private function noValue(string $key, mixed $default, bool $hasDefault): mixed
+    {
+        if ($hasDefault) {
+            return $default;
+        }
+
+        return match ($this->onNoDefault) {
+            'error' => throw new MissingDefault("No value found for key \"{$key}\" and no default was passed"),
+            'warn' => $this->warnNoValue($key),
+            default => null,
+        };
+    }
+
+    private function warnNoValue(string $key): null
+    {
+        $this->logger->warning("[quonfig] read of \"{$key}\" returned no value: no value found for key \"{$key}\"; no default was passed, returning null");
+
+        return null;
+    }
+
+    private function warnOnce(string $key, string $reason, string $outcome): void
+    {
+        if (isset($this->warned[$key])) {
+            return;
+        }
+        $this->warned[$key] = true;
+        $this->logger->warning("[quonfig] read of \"{$key}\" returned no value: {$reason}; {$outcome}");
+    }
+}
