@@ -9,15 +9,6 @@
          failOnDeprecation="true"
          failOnPhpunitDeprecation="true"
          beStrictAboutOutputDuringTests="true">
-    <php>
-        <!--
-            The golden corpus replay holds three clients, each with a full
-            60s telemetry window (example contexts up to the Go caps), for
-            20,000 distinct contexts: ~90 MB at peak, over the CLI default
-            of 128M once the other suites have run.
-        -->
-        <ini name="memory_limit" value="512M"/>
-    </php>
     <testsuites>
         <testsuite name="unit">
             <directory>tests/Unit</directory>

@@ -56,7 +56,19 @@ final class GoldenCorpusTest extends TestCase
         $reportPath = getenv('QUONFIG_GOLDEN_REPORT');
         $reportPath = \is_string($reportPath) && $reportPath !== '' ? $reportPath : sys_get_temp_dir() . '/sdk-php-golden-v1-report.txt';
 
-        $result = GoldenCorpus::replay();
+        // The replay holds three clients, each with a full 60s telemetry
+        // window for 20,000 distinct contexts: ~100 MB at peak, over the
+        // 128M CLI default once the other suites have run. Raised for this
+        // test only, so the rest of the run keeps the default as a canary.
+        $memoryLimit = ini_get('memory_limit');
+        ini_set('memory_limit', '512M');
+        try {
+            $result = GoldenCorpus::replay();
+        } finally {
+            if (\is_string($memoryLimit)) {
+                ini_set('memory_limit', $memoryLimit);
+            }
+        }
         $stream = GoldenCorpus::streamText($result['lines']);
         $hash = hash('sha256', $stream);
 

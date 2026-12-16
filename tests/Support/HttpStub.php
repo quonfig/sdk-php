@@ -46,6 +46,14 @@ final class HttpStub
             throw new \RuntimeException('could not start php -S');
         }
         $stub = new self($dir, $port, $process);
+        // A fatal error (out of memory, timeout) skips destructors, and a
+        // leftover `php -S` keeps the parent's pipes open, which can hang
+        // PHPUnit. Shutdown functions still run then. The weak reference
+        // keeps this from holding every stub alive until the process ends.
+        $weak = \WeakReference::create($stub);
+        register_shutdown_function(static function () use ($weak): void {
+            $weak->get()?->stop();
+        });
         $deadline = microtime(true) + 5.0;
         while (microtime(true) < $deadline) {
             $sock = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.1);

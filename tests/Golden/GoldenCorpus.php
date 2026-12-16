@@ -80,6 +80,10 @@ final class GoldenCorpus
     public static function replay(): array
     {
         $dir = self::corpusDir();
+        if (!\extension_loaded('zlib')) {
+            // gzopen() would be a fatal error mid-run; say what is missing.
+            throw new \RuntimeException('the golden corpus replay needs ext-zlib (dev only) to read cases.jsonl.gz');
+        }
         // Streamed line by line: the decompressed corpus is ~40 MB.
         $gz = gzopen($dir . '/cases.jsonl.gz', 'rb');
         if ($gz === false) {
