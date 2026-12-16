@@ -105,6 +105,30 @@ final class TransportQueueTest extends TestCase
         self::assertCount(1, $this->logs(LogLevel::WARNING), 'the first drop of an outage WARNs, later ones are DEBUG');
     }
 
+    public function testABudgetBoundsTheWholeDrainAndKeepsWhatItDidNotSend(): void
+    {
+        $q = new TransportQueue();
+        $p = new FakePoster([[503, '', ''], [503, '', ''], [503, '', ''], [200, '', '']]);
+        for ($i = 0; $i < 3; ++$i) {
+            $this->tick($q, $p, self::NOW + 30 * $i, "b{$i}");
+        }
+        self::assertCount(3, $q->queue);
+        $p->delay = 0.2; // the endpoint answers 200, slowly
+
+        $started = microtime(true);
+        $q->tick(static fn(): ?string => 'live', $p, self::URL, $this->logger, self::NOW + 90, TransportQueue::TIMEOUT, 0.3);
+        $took = microtime(true) - $started;
+
+        $sent = \array_slice($p->posts, 3);
+        self::assertLessThanOrEqual(2, \count($sent), 'the drain stops when the budget is spent');
+        self::assertLessThan(0.6, $took, 'and takes about the budget, not one timeout per batch');
+        foreach ($sent as $post) {
+            self::assertLessThanOrEqual(0.3, $post['timeout'], 'no POST may outlast the budget');
+        }
+        self::assertSame(['b0', 'b1', 'b2', 'live'], array_merge(array_column($sent, 'body'), array_column($q->queue, 'body')), 'what was not sent stays retained, in order');
+        self::assertTrue($q->sendAllowed(self::NOW + 90), 'running out of budget is not a failure: no resend floor');
+    }
+
     public function testBatchesOlderThanFiveMinutesExpire(): void
     {
         $q = new TransportQueue();

@@ -29,12 +29,17 @@ use Quonfig\Version;
  *     out a commit and swap the directory atomically (clone to a new
  *     directory, then switch a symlink);
  *   - no .git (an exported artifact): a content hash (xxh128) of every
- *     file the loader reads.
- * Only a clean compile (no file skipped with a WARN) is cached, so a read
- * that raced a half-written checkout is retried on the next request. A
- * compile that throws (a torn directory with no loadable config) serves
- * the last good compiled snapshot of this workspace, with a WARN, when
- * there is one.
+ *     file the loader reads. That reads every file on every request, so
+ *     it costs about as much as the read half of an uncached load (it
+ *     still saves the decode and indexing): keep .git, or at least
+ *     .git/HEAD and its ref, in the deployed workspace for the cheap key.
+ * A clean compile is cached until the key changes. A compile that skipped
+ * files with a WARN is cached for WARNED_RETRY seconds, then compiled
+ * again: it may have raced a half-written checkout, but a permanently bad
+ * file must not recompile and WARN on every request either. A compile
+ * that throws (a torn directory with no loadable config) serves the last
+ * good compiled snapshot of this workspace, with a WARN, when there is
+ * one, and is likewise retried once per WARNED_RETRY, not per request.
  *
  * The CLI SAPIs (scripts, workers, the built-in server) load directly:
  * they build the client once per process or are development servers.
@@ -45,7 +50,17 @@ final class CompiledDatadir
 {
     public const BYPASS_SAPIS = ['cli', 'phpdbg', 'embed', 'cli-server'];
 
+    /** Seconds a compile that WARNed (or failed) is held before it is retried. */
+    public const WARNED_RETRY = 60;
+
     private const KEY_FIELD = 'datadir-key';
+
+    /** Set on a record compiled with skipped files: when it was compiled. */
+    private const WARNED_AT_FIELD = 'datadir-warned-at';
+
+    /** Set on the held good record after a failed compile: the key that failed, and when. */
+    private const FAILED_KEY_FIELD = 'datadir-failed-key';
+    private const FAILED_AT_FIELD = 'datadir-failed-at';
 
     private function __construct() {}
 
@@ -64,41 +79,64 @@ final class CompiledDatadir
             return WorkspaceLoader::load($dir, $environment, $logger);
         }
 
+        $now = microtime(true);
         $held = $cache->load();
-        if ($held?->envelope !== null && ($held->etags[self::KEY_FIELD] ?? null) === $key) {
-            return $held->envelope;
+        if ($held?->envelope !== null) {
+            if (($held->etags[self::KEY_FIELD] ?? null) === $key && !self::retryDue($held, self::WARNED_AT_FIELD, $now)) {
+                return $held->envelope;
+            }
+            if (($held->etags[self::FAILED_KEY_FIELD] ?? null) === $key && !self::retryDue($held, self::FAILED_AT_FIELD, $now)) {
+                return $held->envelope; // this key failed to compile moments ago
+            }
         }
 
         $counting = new CountingLogger($logger);
         try {
             $envelope = WorkspaceLoader::load($dir, $environment, $counting);
         } catch (\Throwable $e) {
-            if ($held?->envelope !== null) {
+            $heldEnvelope = $held?->envelope;
+            if ($held !== null && $heldEnvelope !== null) {
                 $logger->warning(\sprintf('[quonfig] could not compile the workspace %s (%s); serving the last good compiled snapshot of it', $dir, $e->getMessage()));
+                $held->etags[self::FAILED_KEY_FIELD] = $key;
+                $held->etags[self::FAILED_AT_FIELD] = (string) $now;
+                try {
+                    $cache->save($held);
+                } catch (\Throwable) {
+                    // Retried on the next request instead.
+                }
 
-                return $held->envelope;
+                return $heldEnvelope;
             }
 
             throw $e;
         }
-        if ($counting->warnings === 0) {
-            $record = new StoreRecord();
-            $record->envelope = $envelope;
-            $record->etags = [self::KEY_FIELD => $key];
-            $record->fetchedAt = microtime(true);
-            try {
-                $cache->save($record);
-                if (str_starts_with($key, 'git:')) {
-                    // Once per compile (per HEAD, per host): says why a local
-                    // edit under php-fpm does not show up.
-                    $logger->info(\sprintf('[quonfig] compiled the workspace %s at commit %s and cached it until HEAD moves: uncommitted edits to its files are not read until then (the cache follows the commit, not the files)', $dir, substr($key, 4, 12)));
-                }
-            } catch (\Throwable $e) {
-                $logger->debug('[quonfig] could not cache the compiled workspace: ' . $e->getMessage());
+        $record = new StoreRecord();
+        $record->envelope = $envelope;
+        $record->etags = [self::KEY_FIELD => $key];
+        if ($counting->warnings > 0) {
+            $record->etags[self::WARNED_AT_FIELD] = (string) $now;
+        }
+        $record->fetchedAt = $now;
+        try {
+            $cache->save($record);
+            if ($counting->warnings === 0 && str_starts_with($key, 'git:')) {
+                // Once per compile (per HEAD, per host): says why a local
+                // edit under php-fpm does not show up.
+                $logger->info(\sprintf('[quonfig] compiled the workspace %s at commit %s and cached it until HEAD moves: uncommitted edits to its files are not read until then (the cache follows the commit, not the files)', $dir, substr($key, 4, 12)));
             }
+        } catch (\Throwable $e) {
+            $logger->debug('[quonfig] could not cache the compiled workspace: ' . $e->getMessage());
         }
 
         return $envelope;
+    }
+
+    /** Whether the time stamped in $field (absent: never) is WARNED_RETRY old. */
+    private static function retryDue(StoreRecord $record, string $field, float $now): bool
+    {
+        $at = $record->etags[$field] ?? null;
+
+        return $at !== null && $now - (float) $at >= self::WARNED_RETRY;
     }
 
     /**

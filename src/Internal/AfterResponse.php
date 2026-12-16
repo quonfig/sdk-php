@@ -9,7 +9,10 @@ namespace Quonfig\Internal;
  * every other shutdown function (the app's included), in this order:
  *
  *   1. fastcgi_finish_request(), where it exists (PHP-FPM, FrankenPHP),
- *      so no user waits for what follows;
+ *      so no user waits for what follows, then session_write_close() when
+ *      a session is open: the session module releases its lock only after
+ *      every shutdown function, so the user's next request would block on
+ *      session_start() behind a refresh or a telemetry POST;
  *   2. the due config refreshes, which may record delivery failover
  *      counters into telemetry;
  *   3. the telemetry closes (append the request's window, compact and
@@ -88,6 +91,9 @@ final class AfterResponse
             $finish();
         } elseif (\function_exists('fastcgi_finish_request')) {
             @fastcgi_finish_request();
+        }
+        if (\function_exists('session_status') && session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
         }
         // Tasks keep what they capture alive until every phase is done
         // (a refresh's failover callback holds the telemetry it reports to).

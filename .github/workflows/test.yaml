@@ -124,6 +124,10 @@ jobs:
       # lock-serialized merging; p95/p99 are printed, see the bench header).
       - name: Telemetry contention bench
         if: matrix.dependencies == 'highest'
+        # REQUIRE_BENCH=1: a missing apcu/pcntl fails the step instead of
+        # skipping it, so the gate never passes having measured nothing.
+        env:
+          REQUIRE_BENCH: '1'
         run: php bench/telemetry-contention.php 200 50
 
       - name: PHPStan (level max on src/)

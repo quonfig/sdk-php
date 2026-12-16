@@ -11,9 +11,12 @@ use Quonfig\Internal\Store\ApcuStore;
 /**
  * Picks the telemetry sender for this SAPI (plan D10):
  *   - cli, phpdbg, embed (scripts, queue workers, RoadRunner/Octane
- *     workers): the in-process aggregator;
+ *     workers) and a FrankenPHP worker ($_SERVER['FRANKENPHP_WORKER'], the
+ *     flag FrankenPHP sets in worker mode): the in-process aggregator. A
+ *     worker's shutdown runs only when it exits, so the APCu ring's
+ *     per-request post-response phase would never run there;
  *   - SAPIs that can end the response early (fastcgi_finish_request():
- *     php-fpm, FrankenPHP) with APCu: the shared APCu window (T2), whose
+ *     php-fpm, classic FrankenPHP) with APCu: the shared APCu window (T2), whose
  *     compaction and send run after the response;
  *   - the rest (mod_php, the built-in server, any SAPI without
  *     fastcgi_finish_request()), and FPM without APCu: off, with one INFO
@@ -37,6 +40,7 @@ final class TelemetryFactory
      * @param 'none'|'shapes_only'|'periodic_example' $contextMode
      * @param string|null                             $sapi             PHP_SAPI by default
      * @param bool|null                               $canFinishRequest whether fastcgi_finish_request() exists, by default
+     * @param bool|null                               $frankenphpWorker whether this is a FrankenPHP worker, by default
      */
     public static function create(
         bool $enabled,
@@ -50,6 +54,7 @@ final class TelemetryFactory
         ?string $sapi = null,
         ?Poster $poster = null,
         ?bool $canFinishRequest = null,
+        ?bool $frankenphpWorker = null,
     ): ?Telemetry {
         if (!$enabled || $sdkKey === null || $sdkKey === '' || $telemetryUrl === '') {
             return null;
@@ -60,7 +65,8 @@ final class TelemetryFactory
         $url = rtrim($telemetryUrl, '/') . '/api/v1/telemetry/';
         $poster ??= new CurlPoster($sdkKey);
         $sapi ??= \PHP_SAPI;
-        if (\in_array($sapi, self::IN_PROCESS_SAPIS, true)) {
+        $frankenphpWorker ??= $sapi === 'frankenphp' && self::frankenphpWorker();
+        if ($frankenphpWorker || \in_array($sapi, self::IN_PROCESS_SAPIS, true)) {
             return new InProcessTelemetry($poster, $url, $logger, $clock, $collectSummaries, $contextMode);
         }
         $canFinishRequest ??= \function_exists('fastcgi_finish_request');
@@ -75,5 +81,12 @@ final class TelemetryFactory
         }
 
         return null;
+    }
+
+    private static function frankenphpWorker(): bool
+    {
+        $flag = $_SERVER['FRANKENPHP_WORKER'] ?? getenv('FRANKENPHP_WORKER');
+
+        return $flag !== false && $flag !== '' && $flag !== '0';
     }
 }

@@ -443,7 +443,7 @@ final class Client
             // the session module closes it only after every shutdown
             // function.
             $delivery->refreshIfDue(static function (): void {
-                if (session_status() === PHP_SESSION_ACTIVE) {
+                if (\function_exists('session_status') && session_status() === PHP_SESSION_ACTIVE) {
                     session_write_close();
                 }
             });

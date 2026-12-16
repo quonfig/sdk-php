@@ -88,4 +88,33 @@ echo $client->getString("k");
         }
         self::assertSame(1, $failover['resolvedFromSecondary'] ?? null, 'the post-response refresh\'s failover counter was sent: ' . json_encode($telemetry->requests()));
     }
+
+    /**
+     * PHP's session module writes the session and releases its lock only
+     * after every shutdown function. The post-response phase can POST
+     * telemetry, so it must close the session first, or the user's next
+     * request blocks on session_start() behind that POST.
+     */
+    public function testThePostResponsePhaseClosesTheSessionBeforeAnyTaskRuns(): void
+    {
+        $out = $this->dir . '/status.txt';
+        $script = $this->dir . '/session.php';
+        file_put_contents($script, '<?php
+require ' . var_export(\dirname(__DIR__, 2) . '/vendor/autoload.php', true) . ';
+ini_set("session.save_path", ' . var_export($this->dir, true) . ');
+ini_set("session.use_cookies", "0");
+session_start();
+$_SESSION["n"] = 1;
+Quonfig\Internal\AfterResponse::final("probe", static function (): void {
+    file_put_contents(' . var_export($out, true) . ', (string) session_status());
+});
+');
+        $stderr = $this->dir . '/stderr.log';
+        exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($script) . ' 2>' . escapeshellarg($stderr), $lines, $code);
+        self::assertSame(0, $code, (string) file_get_contents($stderr));
+        self::assertSame((string) PHP_SESSION_NONE, (string) @file_get_contents($out), 'the session was closed (written, lock released) before the post-response task ran');
+        $files = glob($this->dir . '/sess_*') ?: [];
+        self::assertCount(1, $files);
+        self::assertStringContainsString('n|i:1;', (string) file_get_contents($files[0]), 'and its data was written');
+    }
 }

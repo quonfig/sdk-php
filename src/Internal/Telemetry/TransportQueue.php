@@ -37,6 +37,21 @@ final class TransportQueue
     public const TIMEOUT = 15.0;
     public const SHUTDOWN_FLUSH_DEADLINE = 5.0;
 
+    /**
+     * The whole-tick budget of a send from the evaluation path (a CLI or
+     * worker process, or a request over 60s on APCu): a user may be
+     * waiting on that evaluation, so a slow or unreachable endpoint costs
+     * it at most this, once a minute, never one 15s timeout per retained
+     * batch. What is not sent in time stays retained.
+     */
+    public const INLINE_BUDGET = 2.0;
+
+    /**
+     * The whole-tick budget of a send under the APCu compaction lock, kept
+     * well under that lock's 30s TTL so the lock never expires mid-send.
+     */
+    public const LOCKED_BUDGET = 20.0;
+
     /** @var list<array{body: string, createdAt: float, oversize: bool}> oldest first */
     public array $queue = [];
 
@@ -69,9 +84,14 @@ final class TransportQueue
      * failure. When sending is not allowed yet, $serialize is not called,
      * so the live window keeps aggregating.
      *
+     * $budget bounds the whole drain in wall-clock seconds (null: no bound
+     * beyond $timeout per POST): no POST is given longer than what is left
+     * of it, and once it is spent the rest stays retained for the next tick
+     * (that is not a failure, so no resend floor).
+     *
      * @param \Closure(): ?string $serialize
      */
-    public function tick(\Closure $serialize, Poster $poster, string $url, LoggerInterface $logger, float $now, float $timeout = self::TIMEOUT): void
+    public function tick(\Closure $serialize, Poster $poster, string $url, LoggerInterface $logger, float $now, float $timeout = self::TIMEOUT, ?float $budget = null): void
     {
         if ($this->disabled) {
             return;
@@ -84,7 +104,7 @@ final class TransportQueue
         if ($body !== null) {
             $this->append($body, $logger, $now);
         }
-        $this->drain($poster, $url, $logger, $now, $timeout);
+        $this->drain($poster, $url, $logger, $now, $timeout, $budget === null ? null : microtime(true) + $budget);
     }
 
     /**
@@ -204,12 +224,20 @@ final class TransportQueue
         return array_sum(array_map(static fn(array $b): int => \strlen($b['body']), $this->queue));
     }
 
-    private function drain(Poster $poster, string $url, LoggerInterface $logger, float $now, float $timeout): void
+    private function drain(Poster $poster, string $url, LoggerInterface $logger, float $now, float $timeout, ?float $deadline): void
     {
         try {
             while (!$this->disabled && $this->queue !== []) {
+                $postTimeout = $timeout;
+                if ($deadline !== null) {
+                    $left = $deadline - microtime(true);
+                    if ($left < 0.05) {
+                        return; // budget spent: the rest waits for the next tick
+                    }
+                    $postTimeout = min($timeout, $left);
+                }
                 $batch = $this->queue[0];
-                [$status, $retryAfter, $detail] = $poster->post($url, $batch['body'], $timeout);
+                [$status, $retryAfter, $detail] = $poster->post($url, $batch['body'], $postTimeout);
                 switch (self::classify($status)) {
                     case 'ok':
                         array_shift($this->queue);

@@ -31,10 +31,10 @@ use Quonfig\Internal\Clock;
  * are lost when APCu is wiped (a deploy, an FPM reload, a full-cache
  * expunge), or when requests outrun compaction by more than RING slots.
  *
- * A process whose window is 60s old appends, compacts and sends from the
- * record path, inline (no response is ended): a FrankenPHP worker, whose
- * shutdown runs only when the worker exits, the way the in-process
- * aggregator sends from the record path; or a request over 60s long.
+ * A process whose window is 60s old (a request over 60s long) appends,
+ * compacts and sends from the record path, inline (no response is ended),
+ * bounded by TransportQueue::INLINE_BUDGET. FrankenPHP workers get the
+ * in-process aggregator instead (TelemetryFactory).
  *
  * The keys that can grow (the shared window, the transport state, the
  * late list) have a TTL of a few intervals, so telemetry never fills APCu
@@ -77,6 +77,8 @@ final class ApcuTelemetry extends Telemetry
     private const LATE_GRACE = 10.0;
 
     private bool $closed = false;
+
+    private ?string $lockToken = null;
 
     private bool $sharedDisabled;
 
@@ -132,7 +134,7 @@ final class ApcuTelemetry extends Telemetry
         if ($this->clock->now() - $this->localOpenedAt >= $this->interval) {
             // Inline, never ending the response (see the class docblock).
             $this->append();
-            $this->afterResponse(false);
+            $this->afterResponse(false, TransportQueue::INLINE_BUDGET);
         }
     }
 
@@ -170,8 +172,12 @@ final class ApcuTelemetry extends Telemetry
      * COMPACT_EVERY slots are pending or the window is due. Runs inline:
      * it never ends the response (request shutdown calls it from the
      * post-response phase, Internal\AfterResponse).
+     *
+     * $budget bounds the send (TransportQueue::tick): INLINE_BUDGET from the
+     * evaluation path, else LOCKED_BUDGET, which stays well under LOCK_TTL
+     * so the lock cannot expire while this process still sends.
      */
-    public function afterResponse(bool $force): void
+    public function afterResponse(bool $force, float $budget = TransportQueue::LOCKED_BUDGET): void
     {
         $opened = apcu_fetch($this->key('opened'), $ok);
         $sendDue = $force || ($ok && (\is_float($opened) || \is_int($opened)) && $this->clock->now() - (float) $opened >= $this->interval);
@@ -190,7 +196,7 @@ final class ApcuTelemetry extends Telemetry
             [$shared, $merged] = $this->compact();
             if ($sendDue) {
                 try {
-                    $this->send($shared);
+                    $this->send($shared, $budget);
                 } catch (\Throwable $e) {
                     // The window is stored below all the same.
                     $this->logger->debug('[quonfig] Telemetry send failed: ' . $e->getMessage());
@@ -205,7 +211,7 @@ final class ApcuTelemetry extends Telemetry
         } catch (\Throwable $e) {
             $this->logger->debug('[quonfig] Telemetry compaction failed: ' . $e->getMessage());
         } finally {
-            apcu_delete($this->key('lock'));
+            $this->unlock();
         }
     }
 
@@ -281,7 +287,7 @@ final class ApcuTelemetry extends Telemetry
     }
 
     /** Send $shared through the shared transport state; drains it (keeping the example rate limit). */
-    private function send(Window $shared): void
+    private function send(Window $shared, float $budget): void
     {
         apcu_delete($this->key('opened'));
         $queue = $this->loadQueue();
@@ -289,7 +295,7 @@ final class ApcuTelemetry extends Telemetry
             $events = $shared->drainEvents($this->clock->now());
 
             return $events === [] ? null : self::payload($this->instanceHash(), $events);
-        }, $this->poster, $this->url, $this->logger, $this->clock->now());
+        }, $this->poster, $this->url, $this->logger, $this->clock->now(), TransportQueue::TIMEOUT, $budget);
         if (!$shared->isEmpty()) {
             // The resend floor or Retry-After holds: keep aggregating and
             // wait a full interval before the next check.
@@ -407,8 +413,9 @@ final class ApcuTelemetry extends Telemetry
 
     private function lock(float $wait): bool
     {
+        $this->lockToken = getmypid() . ':' . bin2hex(random_bytes(8));
         $deadline = microtime(true) + $wait;
-        while (!apcu_add($this->key('lock'), getmypid(), self::LOCK_TTL)) {
+        while (!apcu_add($this->key('lock'), $this->lockToken, self::LOCK_TTL)) {
             if (microtime(true) >= $deadline) {
                 return false;
             }
@@ -416,5 +423,18 @@ final class ApcuTelemetry extends Telemetry
         }
 
         return true;
+    }
+
+    /**
+     * Release the lock only while this process still holds it: should it
+     * have expired and another process taken it, deleting it would let a
+     * third one in beside that one.
+     */
+    private function unlock(): void
+    {
+        if ($this->lockToken !== null && apcu_fetch($this->key('lock')) === $this->lockToken) {
+            apcu_delete($this->key('lock'));
+        }
+        $this->lockToken = null;
     }
 }

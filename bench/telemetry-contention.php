@@ -20,8 +20,9 @@ declare(strict_types=1);
 // append's p50 <= 1ms. The median is what catches a return to
 // lock-serialized merging: one shared window under a global lock measured
 // p50 58ms here, while the lock-free ring measures 0.01-0.04ms. Exits 1
-// when the gate is missed, 0 otherwise (and when APCu or pcntl is
-// unavailable).
+// when the gate is missed, 0 otherwise. Without APCu or pcntl it skips
+// with exit 0, unless REQUIRE_BENCH=1 (CI sets it), when a skip is exit 1:
+// a gate that silently measured nothing must not pass.
 //
 // The p95 and p99 are printed, not gated. The bench runs 200 processes on
 // a 4-CPU runner, so a process descheduled while it holds APCu's
@@ -58,8 +59,9 @@ $requests = (int) ($argv[2] ?? 50);
 const EVALS_PER_REQUEST = 5;
 
 if (!ApcuStore::available() || !\function_exists('pcntl_fork')) {
-    fwrite(STDERR, "telemetry-contention: needs APCu (apc.enable_cli=1) and pcntl; skipped\n");
-    exit(0);
+    $required = getenv('REQUIRE_BENCH') === '1';
+    fwrite(STDERR, 'telemetry-contention: needs APCu (apc.enable_cli=1) and pcntl; ' . ($required ? "REQUIRE_BENCH=1, so this is a failure\n" : "skipped\n"));
+    exit($required ? 1 : 0);
 }
 
 // Counts the evaluations that arrive, across every forked sender.

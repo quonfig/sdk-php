@@ -62,23 +62,26 @@ final class InProcessTelemetry extends Telemetry
         // A client freed earlier flushes from its destructor.
         $this->scheduleClose();
         if ($this->clock->now() >= $this->nextTickAt) {
-            $this->tick();
+            // On the evaluation path (sdk-go sends from a goroutine; PHP
+            // has none): a slow endpoint costs this evaluation at most
+            // INLINE_BUDGET, once a minute.
+            $this->tick(TransportQueue::INLINE_BUDGET);
         }
     }
 
     public function flush(): void
     {
         if (!$this->closed) {
-            $this->tick();
+            $this->tick(null);
         }
     }
 
-    private function tick(): void
+    private function tick(?float $budget): void
     {
         $now = $this->clock->now();
         $this->nextTickAt = $now + $this->interval;
         try {
-            $this->queue->tick(fn(): ?string => $this->serialize(), $this->poster, $this->url, $this->logger, $now);
+            $this->queue->tick(fn(): ?string => $this->serialize(), $this->poster, $this->url, $this->logger, $now, TransportQueue::TIMEOUT, $budget);
         } catch (\Throwable $e) {
             $this->logger->debug('[quonfig] Telemetry send failed: ' . $e->getMessage());
         }

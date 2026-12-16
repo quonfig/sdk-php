@@ -128,12 +128,44 @@ final class CompiledDatadirTest extends TestCase
         self::assertSame('edited', self::value($this->load(), 'greeting'));
     }
 
-    public function testACompileThatSkippedFilesIsNotCached(): void
+    /** @return list<string> */
+    private function warnings(): array
+    {
+        return array_values(array_map(static fn(array $r): string => $r['message'], array_filter($this->logger->records, static fn(array $r): bool => $r['level'] === LogLevel::WARNING)));
+    }
+
+    /** Age the held record, as if it was written $seconds ago. */
+    private function age(float $seconds): void
+    {
+        $rec = $this->cache->load();
+        self::assertNotNull($rec);
+        foreach ($rec->etags as $k => $v) {
+            if (is_numeric($v) && str_ends_with($k, '-at')) {
+                $rec->etags[$k] = (string) ((float) $v - $seconds);
+            }
+        }
+        $rec->fetchedAt = ($rec->fetchedAt ?? microtime(true)) - $seconds;
+        $this->cache->save($rec);
+    }
+
+    public function testACompileThatSkippedFilesIsCachedBrieflyAndWarnsOncePerRecompile(): void
     {
         file_put_contents($this->dir . '/configs/broken.json', '{not json');
+        foreach ([1, 2, 3] as $_) {
+            self::assertSame('hello', self::value($this->load(), 'greeting'));
+        }
+        self::assertCount(1, $this->warnings(), 'a permanently bad file is compiled and WARNed once, not on every request');
+
+        // It may also have been a torn read of a checkout in progress, so it
+        // is compiled again once the retry interval has passed.
+        $this->age(CompiledDatadir::WARNED_RETRY + 1);
         $this->load();
-        self::assertNull($this->cache->load(), 'a compile with skipped files may be a torn read: retry next request');
-        self::assertNotEmpty(array_filter($this->logger->records, static fn(array $r): bool => $r['level'] === LogLevel::WARNING));
+        self::assertCount(2, $this->warnings(), 'recompiled (and WARNed) after the retry interval');
+
+        // Fixed: the next compile is clean and cached for good.
+        unlink($this->dir . '/configs/broken.json');
+        $this->load();
+        self::assertCount(2, $this->warnings());
     }
 
     public function testAFailedCompileServesTheLastGoodSnapshot(): void
@@ -143,6 +175,22 @@ final class CompiledDatadirTest extends TestCase
         file_put_contents($this->dir . '/configs/broken.json', '{not json');
         self::assertSame('hello', self::value($this->load(), 'greeting'));
         self::assertStringContainsString('serving the last good compiled snapshot', $this->logger->records[array_key_last($this->logger->records)]['message']);
+    }
+
+    public function testAFailedCompileIsRetriedAndWarnedOncePerRetryIntervalNotPerRequest(): void
+    {
+        $this->load();
+        unlink($this->dir . '/configs/greeting.json');
+        file_put_contents($this->dir . '/configs/broken.json', '{not json');
+        foreach ([1, 2, 3] as $_) {
+            self::assertSame('hello', self::value($this->load(), 'greeting'));
+        }
+        $served = array_filter($this->warnings(), static fn(string $m): bool => str_contains($m, 'serving the last good compiled snapshot'));
+        self::assertCount(1, $served, 'one WARN, not one per request');
+
+        $this->age(CompiledDatadir::WARNED_RETRY + 1);
+        $this->writeConfig('greeting', 'fixed');
+        self::assertSame('fixed', self::value($this->load(), 'greeting'), 'retried after the interval, and the fix is picked up');
     }
 
     public function testCliSapisLoadDirectly(): void

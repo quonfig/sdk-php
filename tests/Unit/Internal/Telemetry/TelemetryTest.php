@@ -21,6 +21,7 @@ use Quonfig\Internal\Telemetry\ApcuTelemetry;
 use Quonfig\Internal\Telemetry\InProcessTelemetry;
 use Quonfig\Internal\Telemetry\Telemetry;
 use Quonfig\Internal\Telemetry\TelemetryFactory;
+use Quonfig\Internal\Telemetry\TransportQueue;
 use Quonfig\Internal\Telemetry\Window;
 use Quonfig\Tests\Support\CapturingLogger;
 use Quonfig\Tests\Support\FakeClock;
@@ -57,7 +58,7 @@ final class TelemetryTest extends TestCase
         $t->recordContext(self::ctx('b'));
         self::assertCount(1, $poster->posts, 'the record that finds the window 60s old sends it');
         self::assertSame(self::URL, $poster->posts[0]['url']);
-        self::assertSame(15.0, $poster->posts[0]['timeout']);
+        self::assertLessThanOrEqual(TransportQueue::INLINE_BUDGET, $poster->posts[0]['timeout'], 'a send from the evaluation path is bounded by the inline budget, not the 15s timeout');
 
         $t->recordContext(self::ctx('c'));
         $t->close();
@@ -113,6 +114,16 @@ final class TelemetryTest extends TestCase
         } else {
             self::assertNull($make('fpm-fcgi'), 'FPM without APCu: off');
         }
+    }
+
+    public function testFactoryGivesAFrankenphpWorkerTheInProcessAggregator(): void
+    {
+        // Plan D10: Octane/RoadRunner/FrankenPHP workers get the in-process
+        // aggregator. A worker's shutdown runs only when it exits, so the
+        // APCu ring's post-response phase never runs per request there.
+        $make = fn(string $sapi, bool $worker): ?Telemetry => TelemetryFactory::create(true, 'k', 'https://t.example', true, Telemetry::MODE_EXAMPLES, 'store', $this->logger, $this->clock, $sapi, new FakePoster(), true, $worker);
+        self::assertInstanceOf(InProcessTelemetry::class, $make('frankenphp', true), 'with or without APCu');
+        self::assertNotInstanceOf(InProcessTelemetry::class, $make('frankenphp', false) ?? new \stdClass(), 'classic (non-worker) FrankenPHP is per-request, like FPM');
     }
 
     public function testDeliveryReportsFailoverCounters(): void
@@ -227,7 +238,7 @@ final class TelemetryTest extends TestCase
         self::assertSame(0, (new ApcuTelemetry($store, $poster, self::URL, $this->logger, $this->clock, true, Telemetry::MODE_NONE))->lostWindows());
     }
 
-    private function apcuRequest(string $store, FakePoster $poster): ApcuTelemetry
+    private function apcuRequest(string $store, \Quonfig\Internal\Telemetry\Poster $poster): ApcuTelemetry
     {
         return new ApcuTelemetry($store, $poster, self::URL, $this->logger, $this->clock, true, Telemetry::MODE_EXAMPLES);
     }
@@ -347,6 +358,68 @@ final class TelemetryTest extends TestCase
         $request('d')->close();
         self::assertGreaterThanOrEqual(2, \count($poster->posts), 'sending resumes once Retry-After has passed');
         self::assertSame($poster->posts[0]['body'], $poster->posts[1]['body'], 'the batch that got the 503 is resent first, byte-for-byte');
+    }
+
+    public function testApcuSendFromTheEvaluationPathIsBoundedByTheInlineBudget(): void
+    {
+        if (!ApcuStore::available()) {
+            self::markTestSkipped('needs APCu with apc.enable_cli=1 (CI enables it)');
+        }
+        $store = 'tel-' . bin2hex(random_bytes(6));
+        $poster = new FakePoster();
+        // A long-lived process (a FrankenPHP worker, a request over 60s):
+        // the record that finds its window 60s old sends inline.
+        $t = $this->apcuRequest($store, $poster);
+        $t->recordContext(self::ctx('a'));
+        $opener = $this->apcuRequest($store, $poster);
+        $opener->recordContext(self::ctx('z'));
+        $opener->close(); // opens the shared window
+        $this->clock->advance(60);
+        $t->recordContext(self::ctx('b'));
+        self::assertCount(1, $poster->posts, 'the 60s-old shared window was sent from the record path');
+        self::assertLessThanOrEqual(TransportQueue::INLINE_BUDGET, $poster->posts[0]['timeout'], 'bounded by the inline budget, not the 15s timeout');
+
+        // Post-response (close), the user is not waiting: the locked budget.
+        $opener = $this->apcuRequest($store, $poster);
+        $opener->recordContext(self::ctx('y'));
+        $opener->close(); // opens the next shared window
+        $this->clock->advance(60);
+        $u = $this->apcuRequest($store, $poster);
+        $u->recordContext(self::ctx('c'));
+        $u->close();
+        self::assertCount(2, $poster->posts);
+        self::assertLessThanOrEqual(TransportQueue::LOCKED_BUDGET, $poster->posts[1]['timeout']);
+    }
+
+    public function testApcuLockIsReleasedOnlyByItsHolder(): void
+    {
+        if (!ApcuStore::available()) {
+            self::markTestSkipped('needs APCu with apc.enable_cli=1 (CI enables it)');
+        }
+        $store = 'tel-' . bin2hex(random_bytes(6));
+        $lockKey = "quonfig:v1:tel:{$store}:lock";
+        // The send outlives the lock TTL: another process takes the lock
+        // while this one is still sending.
+        $poster = new class implements \Quonfig\Internal\Telemetry\Poster {
+            public string $lockKey = '';
+
+            public function post(string $url, string $body, float $timeout): array
+            {
+                apcu_delete($this->lockKey);
+                apcu_add($this->lockKey, 'another-process', 30);
+
+                return [202, '', ''];
+            }
+        };
+        $poster->lockKey = $lockKey;
+        $a = $this->apcuRequest($store, $poster);
+        $a->recordContext(self::ctx('a'));
+        $a->close();
+        $this->clock->advance(60);
+        $b = $this->apcuRequest($store, $poster);
+        $b->recordContext(self::ctx('b'));
+        $b->close();
+        self::assertSame('another-process', apcu_fetch($lockKey), 'the first sender did not delete the lock the second one now holds');
     }
 
     /** @return iterable<string, array{int}> */
