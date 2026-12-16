@@ -36,10 +36,20 @@ final class JsonTest extends TestCase
         self::assertSame('s', Json::decode('"s"'));
     }
 
-    public function testAnIntegerOutsideInt64StaysAString(): void
+    public function testAnIntegerOutsideInt64IsAFloatLikeGoAndNode(): void
     {
-        // Never a lossy float: the int reader reports it as malformed.
-        self::assertSame(['n' => '92233720368547758070'], Json::decode('{"n":92233720368547758070}'));
+        self::assertSame(['n' => 9.223372036854776e19], Json::decode('{"n":92233720368547758070}'));
+    }
+
+    public function testAnObjectWhoseKeysWouldFormAListStaysAnObject(): void
+    {
+        // PHP turns "0","1" keys into ints, so an assoc array would be
+        // indistinguishable from the JSON array ["a","b"] (plan D8.d).
+        $o = Json::decode('{"0":"a","1":"b"}');
+        self::assertInstanceOf(\stdClass::class, $o);
+        self::assertEquals((object) ['0' => 'a', '1' => 'b'], $o);
+        self::assertSame(['1' => 'a'], Json::decode('{"1":"a"}'));
+        self::assertSame(['a', 'b'], Json::decode('["a","b"]'));
     }
 
     public function testInvalidJsonThrows(): void

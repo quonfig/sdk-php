@@ -65,7 +65,7 @@ final class GoFormat
             $value === null => '<nil>',
             \is_array($value) && array_is_list($value) => '[' . implode(' ', array_map(self::formatV(...), $value)) . ']',
             \is_array($value) => self::mapV($value),
-            $value instanceof \stdClass => 'map[]',
+            $value instanceof \stdClass => self::mapV(get_object_vars($value)),
             default => get_debug_type($value),
         };
     }

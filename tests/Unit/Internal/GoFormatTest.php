@@ -83,4 +83,11 @@ final class GoFormatTest extends TestCase
         self::assertSame('7', GoFormat::operatorString(7));
         self::assertSame('[a 1 true]', GoFormat::operatorString(['a', 1, true]));
     }
+
+    public function testFormatVOfANonEmptyObjectIsAMap(): void
+    {
+        // Go: fmt.Sprintf("%v", map[string]any{"0": "a", "1": "b"}).
+        self::assertSame('map[0:a 1:b]', GoFormat::formatV((object) ['0' => 'a', '1' => 'b']));
+        self::assertSame('map[]', GoFormat::formatV(new \stdClass()));
+    }
 }

@@ -9,7 +9,6 @@ use Quonfig\EvaluationDetails;
 use Quonfig\Exception\MissingDefault;
 use Quonfig\Exception\MissingEnvVar;
 use Quonfig\Exception\QuonfigException;
-use Quonfig\Exception\TypeMismatch;
 use Quonfig\Exception\UnableToCoerce;
 use Quonfig\Exception\UnableToDecrypt;
 use Quonfig\Internal\Envelope\ConfigEnvelope;
@@ -67,7 +66,9 @@ final class Engine
      *
      * @param array<mixed>|null $context per-call context
      *
-     * @throws QuonfigException under onNoDefault "error" with no default
+     * @throws QuonfigException under onNoDefault "error" with no default (a
+     *                          bad per-call context or an unexpected error is
+     *                          wrapped in a plain QuonfigException)
      */
     public function read(string $key, ContextSet $bound, ?array $context, mixed $default, ValueType $want): mixed
     {
@@ -77,17 +78,25 @@ final class Engine
             if ($value === null) {
                 return $this->noValue($key, $hasDefault ? $default : null, $hasDefault);
             }
+            if ($value->malformed) {
+                throw self::malformed($key, $value);
+            }
 
             return Resolver::convert($key, $value, $want);
-        } catch (TypeMismatch|UnableToCoerce|MissingEnvVar|UnableToDecrypt $e) {
-            $this->warnOnce($key, $e->getMessage(), $hasDefault
+        } catch (MissingDefault $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            // A Quonfig read failure, or anything unexpected (a bad per-call
+            // context, a bug): never escapes when a default was passed.
+            $failure = $e instanceof QuonfigException ? $e : new QuonfigException($e->getMessage(), 0, $e);
+            $this->warnOnce($key, $failure->getMessage(), $hasDefault
                 ? "returning the caller's default"
                 : ($this->onNoDefault === 'error' ? 'no default was passed, so the read throws (onNoDefault "error")' : 'no default was passed, returning null'));
             if ($hasDefault) {
                 return $default;
             }
             if ($this->onNoDefault === 'error') {
-                throw $e;
+                throw $failure;
             }
 
             return null;
@@ -111,9 +120,12 @@ final class Engine
 
                 return false;
             }
+            if ($value->malformed) {
+                throw self::malformed($key, $value);
+            }
 
             return Resolver::convert($key, $value, ValueType::Bool) === true;
-        } catch (TypeMismatch|UnableToCoerce|MissingEnvVar|UnableToDecrypt $e) {
+        } catch (\Throwable $e) {
             $this->warnOnce($key, $e->getMessage(), 'returning false');
 
             return false;
@@ -128,19 +140,21 @@ final class Engine
      */
     public function evaluateDetails(string $key, ContextSet $bound, ?array $context): EvaluationDetails
     {
-        $config = $this->envelope->configs[$key] ?? null;
-        if ($config === null) {
-            return new EvaluationDetails(null, 'ERROR', 'FLAG_NOT_FOUND', "no value found for key \"{$key}\"");
-        }
-        $match = $this->match($key, $this->contextFor($bound, $context));
-        if ($match === null) {
-            return new EvaluationDetails(null, 'DEFAULT');
-        }
         try {
+            $config = $this->envelope->configs[$key] ?? null;
+            if ($config === null) {
+                return new EvaluationDetails(null, 'ERROR', 'FLAG_NOT_FOUND', "no value found for key \"{$key}\"");
+            }
+            $match = $this->match($key, $this->contextFor($bound, $context));
+            if ($match === null) {
+                return new EvaluationDetails(null, 'DEFAULT');
+            }
+            // The stored form: a malformed stored number is reported as
+            // stored, as in sdk-node and sdk-go (only typed reads check it).
             $value = $this->resolver->resolve($match->value, $config);
         } catch (UnableToCoerce $e) {
             return new EvaluationDetails(null, 'ERROR', 'PARSE_ERROR', $e->getMessage());
-        } catch (MissingEnvVar|UnableToDecrypt $e) {
+        } catch (\Throwable $e) {
             return new EvaluationDetails(null, 'ERROR', 'GENERAL', $e->getMessage());
         }
         $reason = match (true) {
@@ -201,6 +215,11 @@ final class Engine
         }
 
         return $match;
+    }
+
+    private static function malformed(string $key, Value $value): UnableToCoerce
+    {
+        return new UnableToCoerce(\sprintf('config "%s" has a malformed %s value', $key, $value->typeName));
     }
 
     /** A missing key or no match: the default, else the onNoDefault policy. */

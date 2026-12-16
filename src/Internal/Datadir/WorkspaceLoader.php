@@ -92,7 +92,7 @@ final class WorkspaceLoader
                     continue;
                 }
                 try {
-                    $raw = json_decode($text, false, 512, JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);
+                    $raw = json_decode($text, false, 512, JSON_THROW_ON_ERROR);
                 } catch (\JsonException) {
                     $errors[] = "parse {$file}: not valid JSON";
                     continue;

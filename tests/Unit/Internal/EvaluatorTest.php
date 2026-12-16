@@ -9,6 +9,7 @@ use Quonfig\Internal\Envelope\Config;
 use Quonfig\Internal\Envelope\ConfigEnvelope;
 use Quonfig\Internal\Evaluator\ContextSet;
 use Quonfig\Internal\Evaluator\Evaluator;
+use Quonfig\Internal\Evaluator\Operators;
 use Quonfig\Tests\Support\CapturingLogger;
 
 final class EvaluatorTest extends TestCase
@@ -142,5 +143,18 @@ final class EvaluatorTest extends TestCase
         self::assertSame('user.key', $match->missingHashProperty);
         $expected = Evaluator::hashZeroToOne('w') * 2 <= 1 ? 'a' : 'b';
         self::assertSame($expected, $match->value->value);
+    }
+
+    public function testDatesParseLikeGoTimeRfc3339(): void
+    {
+        // Answers from go1.26 time.Parse(time.RFC3339, s).UnixMilli().
+        self::assertNull(Operators::dateToMillis('2024-01-01t00:00:00z'));
+        self::assertNull(Operators::dateToMillis('2024-01-01T00:00:00.5z'));
+        self::assertNull(Operators::dateToMillis('2024-01-01T00:00:00.Z'));
+        self::assertSame(1704067200123, Operators::dateToMillis('2024-01-01T00:00:00.1234567891Z'));
+        self::assertSame(1704067200500, Operators::dateToMillis('2024-01-01T00:00:00,5Z'));
+        self::assertSame(1704067200123, Operators::dateToMillis('2024-01-01T00:00:00,123456Z'));
+        self::assertSame(1704083400999, Operators::dateToMillis('2024-01-01T10:00:00.999+05:30'));
+        self::assertSame(1704067200000, Operators::dateToMillis('2024-01-01T00:00:00Z'));
     }
 }

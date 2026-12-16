@@ -38,9 +38,17 @@ final class RegexTest extends TestCase
         self::assertNull(Regex::matches('a{2}{3}', 'aaaaaa'));
     }
 
-    public function testAnInvalidUtf8SubjectIsAnError(): void
+    public function testAnInvalidUtf8SubjectIsSearchedLikeGo(): void
     {
-        self::assertNull(Regex::matches('a', "a\xff"));
+        // Go RE2 reads each invalid byte as U+FFFD and still searches
+        // (answers from go1.26 regexp.MatchString).
+        self::assertTrue(Regex::matches('a', "a\xff"));
+        self::assertTrue(Regex::matches('abc', "caf\xe9 abc"));
+        self::assertTrue(Regex::matches('^caf.$', "caf\xe9"));
+        self::assertTrue(Regex::matches('^.{4}$', "caf\xe9"));
+        self::assertTrue(Regex::matches("\u{FFFD}", "caf\xe9"));
+        self::assertFalse(Regex::matches('é', "caf\xe9"));
+        self::assertFalse(Regex::matches('^.{5}$', "caf\xe9"));
     }
 
     public function testTheDelimiterCannotBeInjected(): void

@@ -18,7 +18,7 @@ use Quonfig\Internal\Qf1\Reader;
 
 /**
  * Turns a matched value into the value a read returns: decrypts a secret,
- * reads an ENV_VAR-provided value, and rejects a malformed stored number.
+ * and reads an ENV_VAR-provided value.
  * A port of sdk-go runtime_resolver.go. Error messages name the config and
  * the variable, never a value.
  *
@@ -41,10 +41,8 @@ final class Resolver
         if ($value->type === ValueType::Provided && $value->value instanceof Provided && $value->value->source === 'ENV_VAR') {
             return self::resolveProvided($value->value, $config);
         }
-        if ($value->malformed) {
-            throw new UnableToCoerce(\sprintf('config "%s" has a malformed %s value', $config->key, $value->typeName));
-        }
-
+        // A malformed stored number passes through (Value::$malformed): the
+        // typed reads reject it, evaluateDetails reports it as stored.
         return $value;
     }
 

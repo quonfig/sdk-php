@@ -43,7 +43,7 @@ final class ClientTest extends TestCase
 
     private function client(array $options = []): Client
     {
-        return new Client(['dataDir' => $this->dir, 'environment' => 'Production', 'logger' => new CapturingLogger()] + $options);
+        return new Client($options + ['dataDir' => $this->dir, 'environment' => 'Production', 'logger' => new CapturingLogger()]);
     }
 
     public function testAnUnknownOptionIsRejected(): void
@@ -100,5 +100,79 @@ final class ClientTest extends TestCase
         self::assertSame('bonjour', $en->getString('greeting', ['user' => ['lang' => 'fr']]));
         self::assertSame('bonjour', $en->withContext(['user' => ['lang' => 'fr']])->getString('greeting'));
         self::assertSame(['count', 'greeting'], $client->keys());
+    }
+
+    private function writeConfig(string $key, string $valueType, string $valueJson): void
+    {
+        file_put_contents($this->dir . "/configs/{$key}.json", \sprintf(
+            '{"key":"%s","type":"config","valueType":"%s","default":{"rules":[{"criteria":[{"operator":"ALWAYS_TRUE"}],"value":{"type":"%s","value":%s}}]}}',
+            $key,
+            $valueType,
+            $valueType,
+            $valueJson,
+        ));
+    }
+
+    public function testFeatureIsOnWithABadContextIsFalseAndDoesNotThrow(): void
+    {
+        $logger = new CapturingLogger();
+        $client = $this->client(['onNoDefault' => 'ignore', 'logger' => $logger]);
+
+        self::assertFalse($client->featureIsOn('count', ['user' => 'abc']));
+        self::assertNotEmpty($logger->messages());
+    }
+
+    public function testEvaluateDetailsWithABadContextIsAGeneralError(): void
+    {
+        $details = $this->client()->evaluateDetails('count', ['user' => 'abc']);
+
+        self::assertNull($details->value);
+        self::assertSame('ERROR', $details->reason);
+        self::assertSame('GENERAL', $details->errorCode);
+    }
+
+    public function testATypedReadWithABadContextReturnsTheDefault(): void
+    {
+        self::assertSame(7, $this->client()->getInt('count', ['user' => 'abc'], 7));
+    }
+
+    public function testATypedReadWithABadContextAndNoDefaultFollowsOnNoDefault(): void
+    {
+        self::assertNull($this->client(['onNoDefault' => 'ignore'])->getInt('count', ['user' => 'abc']));
+
+        $this->expectException(QuonfigException::class);
+        $this->client()->getInt('count', ['user' => 'abc']);
+    }
+
+    public function testEvaluateDetailsReportsAMalformedValueAsStored(): void
+    {
+        // Like sdk-node and sdk-go: a stored-form read does not check the
+        // stored number; only the typed getters do.
+        $this->writeConfig('bad-int', 'int', '"abc"');
+        $client = $this->client();
+
+        $details = $client->evaluateDetails('bad-int');
+        self::assertSame('abc', $details->value);
+        self::assertNull($details->errorCode);
+        self::assertSame(9, $client->getInt('bad-int', null, 9));
+    }
+
+    public function testGetJsonKeepsAnIntegerOutsideInt64AsANumber(): void
+    {
+        // Go and Node decode it as a float64 / number.
+        $this->writeConfig('big', 'json', '{"n":12345678901234567890}');
+
+        self::assertSame(['n' => 1.2345678901234567e19], $this->client()->getJson('big'));
+    }
+
+    public function testGetJsonKeepsAnObjectWithListLikeKeysAnObject(): void
+    {
+        $this->writeConfig('obj', 'json', '{"o":{"0":"a","1":"b"},"l":["a","b"]}');
+
+        $value = $this->client()->getJson('obj');
+        self::assertIsArray($value);
+        self::assertInstanceOf(\stdClass::class, $value['o']);
+        self::assertSame(['a', 'b'], array_values(get_object_vars($value['o'])));
+        self::assertSame(['a', 'b'], $value['l']);
     }
 }

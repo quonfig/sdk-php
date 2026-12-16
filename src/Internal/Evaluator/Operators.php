@@ -271,8 +271,13 @@ final class Operators
         };
     }
 
-    /** A number of epoch milliseconds, or an RFC 3339 string, or a string of integer millis. */
-    private static function dateToMillis(mixed $v): ?int
+    /**
+     * A number of epoch milliseconds, or an RFC 3339 string, or a string of
+     * integer millis (sdk-go evalcore dateToMillis).
+     *
+     * @internal public for tests
+     */
+    public static function dateToMillis(mixed $v): ?int
     {
         if (\is_int($v)) {
             return $v;
@@ -283,8 +288,10 @@ final class Operators
         if (!\is_string($v)) {
             return null;
         }
-        if (preg_match('/^(\d{4}-\d{2}-\d{2})[Tt](\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?([Zz]|[+-]\d{2}:\d{2})$/D', $v, $m) === 1) {
-            $zone = strtoupper($m[4]) === 'Z' ? '+00:00' : $m[4];
+        // Go's time.Parse(time.RFC3339): upper-case T and Z only, and a
+        // fraction of any length after '.' or ',' (truncated to millis).
+        if (preg_match('/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:[.,](\d+))?(Z|[+-]\d{2}:\d{2})$/D', $v, $m) === 1) {
+            $zone = $m[4] === 'Z' ? '+00:00' : $m[4];
             $dt = \DateTimeImmutable::createFromFormat('!Y-m-d H:i:sP', "{$m[1]} {$m[2]}{$zone}");
             $errors = \DateTimeImmutable::getLastErrors();
             if ($dt !== false && ($errors === false || ($errors['warning_count'] === 0 && $errors['error_count'] === 0))) {

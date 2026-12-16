@@ -89,8 +89,9 @@ trait Getters
     }
 
     /**
-     * A json config's value. Objects are assoc arrays, except an empty
-     * object, which is `new \stdClass()`, so {} and [] stay distinct.
+     * A json config's value. Objects are assoc arrays, except an object
+     * that would read as a list (an empty object, or keys "0", "1", ... in
+     * order), which is a `\stdClass`, so objects and arrays stay distinct.
      *
      * @param array<string, array<string, mixed>>|null $context
      */

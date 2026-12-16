@@ -62,8 +62,7 @@ final class Value
                 break;
             case ValueType::Int:
                 if (\is_string($v)) {
-                    // A JSON string, or a number too large for int64 that
-                    // JSON_BIGINT_AS_STRING kept as its digits.
+                    // A JSON string holding digits.
                     $parsed = GoStrconv::parseInt($v);
                     if ($parsed === null) {
                         $malformed = true;
@@ -71,8 +70,9 @@ final class Value
                         $v = $parsed;
                     }
                 } elseif (\is_float($v)) {
-                    // Go reads the number as json.Number; "3.0" or "1e3" is
-                    // not an int64, so it is malformed, never truncated.
+                    // Go reads the number as json.Number; "3.0", "1e3" or a
+                    // number outside int64 (which json_decode makes a float)
+                    // is not an int64, so it is malformed, never truncated.
                     $malformed = true;
                 } elseif (!\is_int($v)) {
                     throw new InvalidEnvelope('int value is not a number');

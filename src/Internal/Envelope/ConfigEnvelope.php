@@ -31,7 +31,7 @@ final class ConfigEnvelope
     public static function fromJson(string $json, LoggerInterface $logger): self
     {
         try {
-            $raw = json_decode($json, false, 512, JSON_THROW_ON_ERROR | JSON_BIGINT_AS_STRING);
+            $raw = json_decode($json, false, 512, JSON_THROW_ON_ERROR);
         } catch (\JsonException) {
             throw new InvalidEnvelope('not a config envelope: body is not JSON');
         }
