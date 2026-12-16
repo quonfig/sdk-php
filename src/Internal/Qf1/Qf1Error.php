@@ -19,6 +19,7 @@ final class Qf1Error extends \RuntimeException
     public const KEYSET_MISSING = 'keyset_missing';
     public const KEYSET_INVALID = 'keyset_invalid';
     public const KEY_NOT_HELD = 'key_not_held';
+    public const INVALID_KEY_ENTRY = 'invalid_key_entry';
     public const INVALID_EPHEMERAL_KEY = 'invalid_ephemeral_key';
     public const DECRYPT_FAILED = 'decrypt_failed';
     public const UNSUPPORTED_PLATFORM = 'unsupported_platform';

@@ -27,6 +27,8 @@ use Quonfig\Internal\Evaluator\ContextSet;
  *   - globalContext: a context applied to every evaluation.
  *   - onNoDefault: "error" (default), "warn" or "ignore"; see Getters.
  *   - logger: a PSR-3 logger. Default: error_log() for WARNING and above.
+ *   - loggerKey: the log level config shouldLogPath() reads, such as
+ *     "log-level.my-app".
  *   - sdkKey (env QUONFIG_BACKEND_SDK_KEY), telemetry (bool): accepted for
  *     delivery mode and telemetry, which later releases add.
  *
@@ -37,7 +39,7 @@ final class Client
 {
     use Getters;
 
-    private const OPTIONS = ['sdkKey', 'dataDir', 'environment', 'globalContext', 'logger', 'onNoDefault', 'telemetry'];
+    private const OPTIONS = ['sdkKey', 'dataDir', 'environment', 'globalContext', 'logger', 'loggerKey', 'onNoDefault', 'telemetry'];
 
     private readonly Engine $engine;
 
@@ -68,6 +70,10 @@ final class Client
         if (!\is_array($globalContext)) {
             throw new \InvalidArgumentException('globalContext must be an array of named contexts');
         }
+        $loggerKey = $options['loggerKey'] ?? null;
+        if ($loggerKey !== null && (!\is_string($loggerKey) || $loggerKey === '')) {
+            throw new \InvalidArgumentException('loggerKey must be a non-empty string, such as "log-level.my-app"');
+        }
         if (isset($options['telemetry']) && !\is_bool($options['telemetry'])) {
             throw new \InvalidArgumentException('telemetry must be a bool');
         }
@@ -83,6 +89,7 @@ final class Client
             ContextSet::from($globalContext),
             $onNoDefault,
             $logger,
+            $loggerKey,
         );
     }
 

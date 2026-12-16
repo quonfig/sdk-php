@@ -47,12 +47,22 @@ final class Engine
     /** @var array<string, true> keys already warned about a missing hash property */
     private array $hashWarned = [];
 
+    /**
+     * The named context shouldLogPath() puts the logger path in, as
+     * {key: <path>}. api-telemetry's example-context capture depends on this
+     * name (sdk-go logger.go QuonfigSDKLoggingContextName); never rename it.
+     */
+    public const SDK_LOGGING_CONTEXT = 'quonfig-sdk-logging';
+
+    private const LOG_LEVEL_ORDER = ['TRACE' => 0, 'DEBUG' => 1, 'INFO' => 2, 'WARN' => 3, 'ERROR' => 4, 'FATAL' => 5];
+
     /** @param 'error'|'warn'|'ignore' $onNoDefault */
     public function __construct(
         private readonly ConfigEnvelope $envelope,
         public readonly ContextSet $globalContext,
         private readonly string $onNoDefault,
         private readonly LoggerInterface $logger,
+        private readonly ?string $loggerKey = null,
     ) {
         $this->evaluator = new Evaluator($envelope->configs);
         $this->resolver = new Resolver(new Reader(
@@ -166,6 +176,56 @@ final class Engine
         return new EvaluationDetails($value->value instanceof Envelope\WeightedValues ? null : $value->value, $reason);
     }
 
+    /**
+     * Whether a message at $desiredLevel should be logged under the log
+     * level config $configKey (sdk-go ShouldLog): the desired level is at or
+     * above the configured one. True when there is no level to compare: a
+     * missing key, no match, a non-string value or any error. Levels are
+     * case-insensitive; an unknown one orders below TRACE. Never throws and
+     * never logs.
+     *
+     * @param array<mixed>|null $context
+     */
+    public function shouldLog(string $configKey, string $desiredLevel, ContextSet $bound, ?array $context): bool
+    {
+        try {
+            $value = $this->resolveForRead($configKey, $this->contextFor($bound, $context));
+            if ($value === null || $value->malformed) {
+                return true;
+            }
+            $configured = Resolver::convert($configKey, $value, ValueType::String);
+        } catch (\Throwable) {
+            return true;
+        }
+
+        return self::levelOrder($desiredLevel) >= self::levelOrder(\is_string($configured) ? $configured : '');
+    }
+
+    /**
+     * shouldLog() on the loggerKey config, with $loggerPath (verbatim) as
+     * the key of the quonfig-sdk-logging named context, layered over every
+     * other context (sdk-go ShouldLogPath).
+     *
+     * @param array<mixed>|null $context
+     *
+     * @throws \LogicException when the client has no loggerKey
+     */
+    public function shouldLogPath(string $loggerPath, string $desiredLevel, ContextSet $bound, ?array $context): bool
+    {
+        if ($this->loggerKey === null) {
+            throw new \LogicException('shouldLogPath() needs the loggerKey client option (e.g. "log-level.my-app"); set it, or call shouldLog($configKey, ...) directly');
+        }
+        $context ??= [];
+        $context[self::SDK_LOGGING_CONTEXT] = ['key' => $loggerPath];
+
+        return $this->shouldLog($this->loggerKey, $desiredLevel, $bound, $context);
+    }
+
+    private static function levelOrder(string $level): int
+    {
+        return self::LOG_LEVEL_ORDER[strtoupper($level)] ?? -1;
+    }
+
     /** @return list<string> */
     public function keys(): array
     {
@@ -182,6 +242,12 @@ final class Engine
 
     /**
      * The resolved value of $key, or null for a missing key or no match.
+     *
+     * The one evaluation point shared by read() (every typed getter),
+     * featureIsOn() and shouldLog()/shouldLogPath(). Evaluation telemetry
+     * and example-context capture (bead qfg-mbxe1.11) must hook here, not in
+     * read(), so log-level checks and their quonfig-sdk-logging context are
+     * reported too (sdk-go ShouldLog reads through GetStringValue).
      *
      * @throws MissingEnvVar
      * @throws UnableToCoerce
