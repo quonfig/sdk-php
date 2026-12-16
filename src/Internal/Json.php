@@ -27,7 +27,9 @@ final class Json
     public static function normalize(mixed $value): mixed
     {
         if ($value instanceof \stdClass) {
-            $vars = get_object_vars($value);
+            // (array) rather than get_object_vars(): the cast turns numeric
+            // keys into ints, so the result is typed array<mixed>.
+            $vars = (array) $value;
             foreach ($vars as $k => $v) {
                 $vars[$k] = self::normalize($v);
             }
