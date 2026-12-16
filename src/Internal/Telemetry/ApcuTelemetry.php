@@ -184,34 +184,35 @@ final class ApcuTelemetry extends Telemetry
             return; // another process is compacting or sending
         }
         try {
-            $c = $this->compact();
+            [$shared, $merged] = $this->compact();
             if ($sendDue) {
-                $this->send($c->shared);
+                try {
+                    $this->send($shared);
+                } catch (\Throwable $e) {
+                    // The window is stored below all the same.
+                    $this->logger->debug('[quonfig] Telemetry send failed: ' . $e->getMessage());
+                }
             }
-            $saved = apcu_store($this->key('window'), serialize($c->shared), $this->stateTtl);
-            if (!$saved && !$sendDue) {
-                // Nothing is committed: the slots stay and the next
-                // compaction merges them again.
-                $this->logger->debug('[quonfig] Telemetry: APCu refused the shared window; will retry');
-
-                return;
+            if (!apcu_store($this->key('window'), serialize($shared), $this->stateTtl) && !$shared->isEmpty()) {
+                // The merged slots are already deleted (deleting each as it
+                // is merged keeps the APCu lock free for the requests
+                // appending meanwhile), so count them lost.
+                $this->countLost(max(1, $merged), 'APCu refused the shared window');
             }
-            if (!$saved && !$c->shared->isEmpty()) {
-                // Sent what could be sent; what the transport held back
-                // for its resend floor is gone with the window.
-                $c->lost += $c->merged === [] ? 1 : \count($c->merged);
-                $this->logger->debug('[quonfig] Telemetry: APCu refused the shared window after a send; its unsent remainder is lost');
-            }
-            $this->commit($c);
         } catch (\Throwable $e) {
-            $this->logger->debug('[quonfig] Telemetry send failed: ' . $e->getMessage());
+            $this->logger->debug('[quonfig] Telemetry compaction failed: ' . $e->getMessage());
         } finally {
             apcu_delete($this->key('lock'));
         }
     }
 
-    /** Fold the pending slots into a copy of the shared window (under the lock); commit() records it. */
-    private function compact(): Compaction
+    /**
+     * Fold the pending slots into the shared window (under the lock),
+     * deleting each slot as it is merged.
+     *
+     * @return array{Window, int} the shared window, and how many slots were merged into it
+     */
+    private function compact(): array
     {
         $now = $this->clock->now();
         $shared = $this->loadWindow() ?? new Window();
@@ -229,7 +230,7 @@ final class ApcuTelemetry extends Telemetry
             $indexes[] = $i;
         }
         $stillLate = [];
-        $merged = [];
+        $merged = 0;
         foreach ($indexes as $i) {
             if (!\is_int($i)) {
                 continue;
@@ -239,7 +240,8 @@ final class ApcuTelemetry extends Telemetry
             [$n, $window] = \is_array($slot) ? [self::int($slot[0] ?? null), $slot[1] ?? null] : [null, null];
             if ($n === $i && $window instanceof Window) {
                 $shared->merge($window, $now);
-                $merged[] = $i;
+                apcu_delete($this->slotKey($i));
+                ++$merged;
             } elseif ($n !== null && $n > $i) {
                 ++$lost; // overwritten: requests outran compaction by RING
             } else {
@@ -257,28 +259,22 @@ final class ApcuTelemetry extends Telemetry
             $lost += \count($stillLate) - self::MAX_LATE;
             $stillLate = \array_slice($stillLate, -self::MAX_LATE, null, true);
         }
-        return new Compaction($shared, $merged, $seq, $stillLate, $lost);
+        apcu_store($this->key('consumed'), $seq, 0);
+        apcu_store($this->key('late'), $stillLate, $this->stateTtl);
+        if ($lost > 0) {
+            $this->countLost($lost, 'requests outran compaction');
+        }
+
+        return [$shared, $merged];
     }
 
-    /**
-     * Record a compaction once the shared window holding it is stored:
-     * delete the merged slots and advance the consumed mark. Until then a
-     * failure leaves every slot in place for the next compaction.
-     */
-    private function commit(Compaction $c): void
+    private function countLost(int $n, string $why): void
     {
-        foreach ($c->merged as $i) {
-            apcu_delete($this->slotKey($i));
+        apcu_inc($this->key('lost'), $n, $ok);
+        if (!$ok) {
+            apcu_add($this->key('lost'), $n, 0);
         }
-        apcu_store($this->key('consumed'), $c->seq, 0);
-        apcu_store($this->key('late'), $c->late, $this->stateTtl);
-        if ($c->lost > 0) {
-            apcu_inc($this->key('lost'), $c->lost, $ok);
-            if (!$ok) {
-                apcu_add($this->key('lost'), $c->lost, 0);
-            }
-            $this->logger->debug(\sprintf('[quonfig] Telemetry: %d request windows were lost', $c->lost));
-        }
+        $this->logger->debug(\sprintf('[quonfig] Telemetry: %d request windows were lost (%s)', $n, $why));
     }
 
     /** Send $shared through the shared transport state; drains it (keeping the example rate limit). */
