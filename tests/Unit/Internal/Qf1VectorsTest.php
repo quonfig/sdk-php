@@ -165,7 +165,123 @@ final class Qf1VectorsTest extends TestCase
             $keyset = explode(':', $c['ciphertext'])[1];
             self::assertSame([], array_values(array_diff($asked, [$keyset])), 'env vars read');
         }
-        self::assertNoLeak($e, self::secretFragments($c['env']), $c['ciphertext']);
+        $forbidden = self::secretFragments($c['env']);
+        if ($c['expectedError'] === Qf1Error::INVALID_KEYSET_NAME) {
+            // An invalid keyset field is never echoed, in any form.
+            $field = trim(explode(':', $c['ciphertext'])[1] ?? '');
+            $forbidden[] = $field;
+        }
+        self::assertNoLeak($e, $forbidden, $c['ciphertext']);
+    }
+
+    /** Every keysets[] env value derives the vector's public keys and fingerprints. */
+    public function testVectorKeysets(): void
+    {
+        $keysets = self::vectors()['keysets'];
+        self::assertNotEmpty($keysets, 'no keysets in vectors');
+        foreach ($keysets as $ks) {
+            $parsed = Reader::parseKeyset($ks['name'], $ks['envValue']);
+            $want = [];
+            foreach ($ks['keys'] as $k) {
+                $want[] = $k['fingerprint'];
+                self::assertArrayHasKey($k['fingerprint'], $parsed['keys'], "{$ks['name']}: fingerprint {$k['fingerprint']} not derived");
+                self::assertSame($k['publicKeyHex'], bin2hex($parsed['keys'][$k['fingerprint']][1]), "{$ks['name']} {$k['label']} public key");
+                self::assertSame($k['privateKeyHex'], bin2hex(Reader::parsePrivateKeyEntry($k['privateKeyEntry'])), "{$ks['name']} {$k['label']} private key");
+            }
+            sort($want);
+            $got = array_map('strval', array_keys($parsed['keys']));
+            sort($got);
+            self::assertSame($want, $got, "{$ks['name']} fingerprints");
+            self::assertSame([], $parsed['skipped']);
+        }
+    }
+
+    /**
+     * A keyset field that is not a valid name is never echoed (it could be a
+     * pasted private key or plaintext); the error gives only its length.
+     */
+    public function testInvalidKeysetNameIsNotQuoted(): void
+    {
+        $ct = self::cases('positive')[0]['ciphertext'];
+        $payload = substr($ct, (int) strrpos($ct, ':') + 1);
+        foreach (['SENTINELsecretpastedhere', "QUONFIG_KEYSET_SENTINEL\n", 'HOME', str_repeat('S', 100)] as $name) {
+            try {
+                self::reader([])->decrypt("qf1:{$name}:b3f48931:{$payload}");
+                self::fail("accepted keyset {$name}");
+            } catch (Qf1Error $e) {
+                self::assertSame(Qf1Error::INVALID_KEYSET_NAME, $e->class);
+                self::assertStringContainsString(\strlen($name) . ' bytes', $e->getMessage());
+                self::assertNoLeak($e, ['SENTINEL', 'HOME', 'SSSS', trim($name)]);
+            }
+        }
+    }
+
+    /**
+     * Spec 9.2: a valid keyset name longer than 64 characters is echoed only
+     * as its first 64 characters and "...", in every class that names it.
+     */
+    public function testValidKeysetNameTruncatedTo64(): void
+    {
+        $c = self::cases('positive')[0];
+        $long = 'QUONFIG_KEYSET_' . str_repeat('A', 49) . '_TAILMARKER';
+        self::assertGreaterThan(64, \strlen($long));
+        $value = str_replace(":{$c['keyset']}:", ":{$long}:", $c['ciphertext']);
+        $checks = [
+            Qf1Error::KEYSET_MISSING => [],
+            Qf1Error::KEYSET_INVALID => [$long => 'not-a-key'],
+            Qf1Error::KEY_NOT_HELD => [$long => self::vectors()['positiveEnv']['QUONFIG_KEYSET']],
+        ];
+        foreach ($checks as $want => $env) {
+            try {
+                self::reader($env)->decrypt($value);
+                self::fail("decrypted, want {$want}");
+            } catch (Qf1Error $e) {
+                self::assertSame($want, $e->class, $e->getMessage());
+                self::assertStringContainsString(substr($long, 0, 64) . '...', $e->getMessage());
+                self::assertNoLeak($e, ['TAILMARKER', substr($long, 0, 65)]);
+            }
+        }
+        // An empty env value is keyset_missing from parseKeyset's own message.
+        try {
+            self::reader([$long => ' , '])->decrypt($value);
+            self::fail('decrypted with an empty keyset');
+        } catch (Qf1Error $e) {
+            self::assertSame(Qf1Error::KEYSET_MISSING, $e->class);
+            self::assertNoLeak($e, ['TAILMARKER', substr($long, 0, 65)]);
+        }
+    }
+
+    public function testSkippedEntryWarningTruncatesTheKeysetName(): void
+    {
+        $c = array_values(array_filter(self::cases('keyEntryCases'), static fn(array $c): bool => $c['name'] === 'env-future-entry-skipped'))[0];
+        $p = array_values(array_filter(self::cases('positive'), static fn(array $p): bool => $p['keyset'] === 'QUONFIG_KEYSET_TEST'))[0];
+        $long = 'QUONFIG_KEYSET_' . str_repeat('A', 49) . '_TAILMARKER';
+        $warnings = [];
+        $reader = new Reader(
+            static fn(string $name): string|false => $name === $long ? $c['input'] : false,
+            static function (string $msg) use (&$warnings): void {
+                $warnings[] = $msg;
+            },
+        );
+        try {
+            // The fingerprint is held but the AAD names the long keyset, so
+            // authentication fails; the warning is written before that.
+            $reader->decrypt(str_replace(':QUONFIG_KEYSET_TEST:', ":{$long}:", $p['ciphertext']));
+        } catch (Qf1Error $e) {
+            self::assertNoLeak($e, ['TAILMARKER', substr($long, 0, 65)]);
+        }
+        self::assertCount(1, $warnings);
+        self::assertStringContainsString(substr($long, 0, 64) . '...', $warnings[0]);
+        self::assertStringNotContainsString('TAILMARKER', $warnings[0]);
+    }
+
+    public function testDisplayKeysetName(): void
+    {
+        self::assertSame('QUONFIG_KEYSET_PROD', Reader::displayKeysetName('QUONFIG_KEYSET_PROD'));
+        $exactly64 = 'QUONFIG_KEYSET_' . str_repeat('C', 49);
+        self::assertSame($exactly64, Reader::displayKeysetName($exactly64));
+        $long = 'QUONFIG_KEYSET_' . str_repeat('B', 80);
+        self::assertSame(substr($long, 0, 64) . '...', Reader::displayKeysetName($long));
     }
 
     public function testMustRejectCount(): void

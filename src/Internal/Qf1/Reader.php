@@ -44,14 +44,15 @@ final class Reader
         }
         $value = ($this->lookup)($keyset);
         if ($value === false) {
-            throw new Qf1Error(Qf1Error::KEYSET_MISSING, "value is encrypted to {$keyset} fingerprint {$fp}; this runtime has no {$keyset}");
+            throw new Qf1Error(Qf1Error::KEYSET_MISSING, \sprintf('value is encrypted to %1$s fingerprint %2$s; this runtime has no %1$s', self::displayKeysetName($keyset), $fp));
         }
         $keys = $this->keyset($keyset, $value);
+        $shown = self::displayKeysetName($keyset);
         if (!isset($keys[$fp])) {
             $held = array_keys($keys);
             sort($held, SORT_STRING);
 
-            throw new Qf1Error(Qf1Error::KEY_NOT_HELD, \sprintf('value is encrypted to %s fingerprint %s; this runtime holds %s fingerprints [%s]', $keyset, $fp, $keyset, implode(' ', $held)));
+            throw new Qf1Error(Qf1Error::KEY_NOT_HELD, \sprintf('value is encrypted to %1$s fingerprint %2$s; this runtime holds %1$s fingerprints [%3$s]', $shown, $fp, implode(' ', $held)));
         }
         [$private, $public] = $keys[$fp];
 
@@ -62,17 +63,17 @@ final class Reader
             $shared = str_repeat("\0", self::KEY_LENGTH);
         }
         if (sodium_compare($shared, str_repeat("\0", self::KEY_LENGTH)) === 0) {
-            throw new Qf1Error(Qf1Error::INVALID_EPHEMERAL_KEY, "X25519 shared secret for {$keyset} fingerprint {$fp} is all zero");
+            throw new Qf1Error(Qf1Error::INVALID_EPHEMERAL_KEY, "X25519 shared secret for {$shown} fingerprint {$fp} is all zero");
         }
         $okm = hash_hkdf('sha256', $shared, 44, self::HKDF_INFO, $ephemeral . $public);
         $ciphertext = substr($sealed, 0, -self::TAG_LENGTH);
         $tag = substr($sealed, -self::TAG_LENGTH);
         $plain = openssl_decrypt($ciphertext, 'aes-256-gcm', substr($okm, 0, 32), OPENSSL_RAW_DATA, substr($okm, 32, 12), $tag, $aad);
         if ($plain === false) {
-            throw new Qf1Error(Qf1Error::DECRYPT_FAILED, "authentication failed for {$keyset} fingerprint {$fp}");
+            throw new Qf1Error(Qf1Error::DECRYPT_FAILED, "authentication failed for {$shown} fingerprint {$fp}");
         }
         if (preg_match('//u', $plain) !== 1) {
-            throw new Qf1Error(Qf1Error::DECRYPT_FAILED, "plaintext for {$keyset} fingerprint {$fp} is not valid UTF-8");
+            throw new Qf1Error(Qf1Error::DECRYPT_FAILED, "plaintext for {$shown} fingerprint {$fp} is not valid UTF-8");
         }
 
         return $plain;
@@ -122,6 +123,17 @@ final class Reader
     }
 
     /**
+     * A VALID keyset name as shown in an error or warning (spec 9.2): names
+     * are ASCII A-Z, 0-9 and _, so the only rule is the 64-character cap,
+     * after which "..." follows. An invalid keyset field is never echoed at
+     * all (see parse()). sdk-go displayKeysetName.
+     */
+    public static function displayKeysetName(string $name): string
+    {
+        return \strlen($name) > 64 ? substr($name, 0, 64) . '...' : $name;
+    }
+
+    /**
      * The parsed keyset (spec 6.2), cached on a digest of the env value.
      *
      * @return array<string, array{string, string}>
@@ -137,7 +149,7 @@ final class Reader
         $parsed = self::parseKeyset($name, $value);
         if ($parsed['skipped'] !== [] && $this->warn !== null) {
             $skipped = array_map(static fn(array $s): string => \sprintf('entry %d (%s)', $s['position'], $s['version']), $parsed['skipped']);
-            ($this->warn)(\sprintf('qf1: %s %s %s; skipped', $name, implode(', ', $skipped), \count($skipped) > 1 ? 'are a later key format' : 'is a later key format'));
+            ($this->warn)(\sprintf('qf1: %s %s %s; skipped', self::displayKeysetName($name), implode(', ', $skipped), \count($skipped) > 1 ? 'are a later key format' : 'is a later key format'));
         }
         $this->cache[$name] = ['digest' => $digest, 'keys' => $parsed['keys']];
 
@@ -158,6 +170,7 @@ final class Reader
      */
     public static function parseKeyset(string $name, string $value): array
     {
+        $shown = self::displayKeysetName($name);
         $entries = [];
         foreach (explode(',', $value) as $piece) {
             $piece = trim($piece, " \t\r\n");
@@ -166,7 +179,7 @@ final class Reader
             }
         }
         if ($entries === []) {
-            throw new Qf1Error(Qf1Error::KEYSET_MISSING, "value is encrypted to {$name}; {$name} is set but holds no keys");
+            throw new Qf1Error(Qf1Error::KEYSET_MISSING, "value is encrypted to {$shown}; {$shown} is set but holds no keys");
         }
         $raws = [];
         $skipped = [];
@@ -178,7 +191,7 @@ final class Reader
             try {
                 $raws[] = self::parsePrivateKeyEntry($entry);
             } catch (Qf1Error) {
-                throw new Qf1Error(Qf1Error::KEYSET_INVALID, \sprintf('%s entry %d is not a qf1 private key', $name, $i + 1));
+                throw new Qf1Error(Qf1Error::KEYSET_INVALID, \sprintf('%s entry %d is not a qf1 private key', $shown, $i + 1));
             }
         }
         $keys = [];
@@ -190,7 +203,7 @@ final class Reader
                     continue;
                 }
 
-                throw new Qf1Error(Qf1Error::KEYSET_INVALID, "{$name} holds two different keys with fingerprint {$fp}");
+                throw new Qf1Error(Qf1Error::KEYSET_INVALID, "{$shown} holds two different keys with fingerprint {$fp}");
             }
             $keys[$fp] = [$raw, $public];
         }

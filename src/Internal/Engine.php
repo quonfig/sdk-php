@@ -243,6 +243,12 @@ final class Engine
     /**
      * The resolved value of $key, or null for a missing key or no match.
      *
+     * The one evaluation point shared by read() (every typed getter),
+     * featureIsOn() and shouldLog()/shouldLogPath(). Evaluation telemetry
+     * and example-context capture (bead qfg-mbxe1.11) must hook here, not in
+     * read(), so log-level checks and their quonfig-sdk-logging context are
+     * reported too (sdk-go ShouldLog reads through GetStringValue).
+     *
      * @throws MissingEnvVar
      * @throws UnableToCoerce
      * @throws UnableToDecrypt

@@ -116,6 +116,25 @@ final class ShouldLogTest extends TestCase
         self::assertFalse($client->withContext(['user' => ['key' => 'u-quiet']])->shouldLogPath('MyApp::Billing', 'warn'));
     }
 
+    public function testShouldLogPathOverridesABoundLoggingContext(): void
+    {
+        $client = $this->client(['loggerKey' => 'log-level.app']);
+        $bound = $client->withContext(['quonfig-sdk-logging' => ['key' => 'other']]);
+        self::assertTrue($bound->shouldLogPath('MyApp::Auth', 'debug'));
+        self::assertFalse($bound->shouldLogPath('MyApp::Billing', 'debug'));
+    }
+
+    public function testAMalformedPerCallContextNeverThrowsOrLogs(): void
+    {
+        // A context type whose value is not an array is a caller bug; the
+        // never-throw contract still holds: log everything, write nothing.
+        $client = $this->client(['loggerKey' => 'log-level.app', 'onNoDefault' => 'error']);
+        self::assertTrue($client->shouldLog('log-level.app', 'debug', ['user' => 'notarray']));
+        self::assertTrue($client->shouldLogPath('MyApp::Billing', 'debug', ['user' => 'bad']));
+        self::assertTrue($client->withContext(['user' => ['key' => 'u-quiet']])->shouldLog('log-level.app', 'trace', ['user' => 'bad']));
+        self::assertSame([], $this->logger->records);
+    }
+
     public function testShouldLogPathWithoutALoggerKeyIsAProgrammingError(): void
     {
         $this->expectException(\LogicException::class);
