@@ -8,12 +8,18 @@ declare(strict_types=1);
 // Client (read the shared store, decode the snapshot, build the evaluator)
 // and evaluate one flag. No network: the store is seeded first.
 //
+// The datadir legs time the compiled-datadir cache (CompiledDatadir::load
+// as php-fpm runs it, with a warm temp-file cache) on the same configs
+// written as a workspace: keyed on git HEAD, and keyed on a content hash
+// (no .git), which reads every file per request.
+//
 //   php bench/per-request.php [configs=300] [iterations=2000]
 
 require __DIR__ . '/../vendor/autoload.php';
 
 use Psr\Log\NullLogger;
 use Quonfig\Client;
+use Quonfig\Internal\Datadir\CompiledDatadir;
 use Quonfig\Internal\Envelope\ConfigEnvelope;
 use Quonfig\Internal\Store\ApcuStore;
 use Quonfig\Internal\Store\FileStore;
@@ -94,7 +100,37 @@ if (ApcuStore::available()) {
     echo "apcu store:  skipped (ext-apcu with apc.enable_cli=1 not loaded)\n";
 }
 
-foreach (glob($dir . '/*') ?: [] as $f) {
-    unlink($f);
+$ws = $dir . '/workspace';
+mkdir($ws . '/configs', 0o777, true);
+file_put_contents($ws . '/quonfig.json', '{"environments":["Production"]}');
+foreach ($entries as $entry) {
+    file_put_contents("{$ws}/configs/{$entry['key']}.json", json_encode(['key' => $entry['key'], 'type' => $entry['type'], 'valueType' => $entry['valueType'], 'default' => $entry['default']], JSON_THROW_ON_ERROR));
 }
-rmdir($dir);
+/** @return array{float, float, float} p50, p95, p99 in ms */
+function runDatadir(int $iterations, string $ws, FileStore $cache): array
+{
+    $times = [];
+    CompiledDatadir::load($ws, 'Production', new NullLogger(), 'fpm-fcgi', $cache); // warm
+    for ($i = 0; $i < $iterations; ++$i) {
+        $t = hrtime(true);
+        CompiledDatadir::load($ws, 'Production', new NullLogger(), 'fpm-fcgi', $cache);
+        $times[] = (hrtime(true) - $t) / 1e6;
+    }
+    sort($times);
+    $at = static fn(float $q): float => $times[(int) floor($q * (count($times) - 1))];
+
+    return [$at(0.50), $at(0.95), $at(0.99)];
+}
+$hashCache = new FileStore($dir, 'datadir-hash');
+$hashCache->probe();
+[$p50, $p95, $p99] = runDatadir($iterations, $ws, $hashCache);
+printf("datadir, content-hash key (no .git):  p50 %.3f ms  p95 %.3f ms  p99 %.3f ms\n", $p50, $p95, $p99);
+mkdir($ws . '/.git/refs/heads', 0o777, true);
+file_put_contents($ws . '/.git/HEAD', "ref: refs/heads/main\n");
+file_put_contents($ws . '/.git/refs/heads/main', str_repeat('a', 40) . "\n");
+$gitCache = new FileStore($dir, 'datadir-git');
+$gitCache->probe();
+[$p50, $p95, $p99] = runDatadir($iterations, $ws, $gitCache);
+printf("datadir, git HEAD key:                p50 %.3f ms  p95 %.3f ms  p99 %.3f ms\n", $p50, $p95, $p99);
+
+exec('rm -rf ' . escapeshellarg($dir));

@@ -29,8 +29,11 @@ use Quonfig\Tests\Support\Itd;
  * Delivery-mode helpers (initFailureClient, startDeliveryServer) stand up
  * local `php -S` servers (tests/Support/HttpStub.php). Every delivery client
  * gets its own storePath, so no snapshot or failure record leaks between
- * cases. Telemetry helpers (startTelemetryClient, assertTelemetryPost) land
- * with the telemetry suites; see the excluded files in phpunit.xml.dist.
+ * cases. Telemetry helpers (startTelemetryClient, assertTelemetryPost) point
+ * a datadir client's telemetry at a local sink and decode what the SDK's
+ * own reporter POSTed, the way sdk-go's internal/fixtures
+ * telemetry_helpers_test.go does: nothing here computes a reason, a
+ * redaction, a shape or an example on the SDK's behalf.
  */
 abstract class IntegrationTestCase extends TestCase
 {
@@ -59,6 +62,9 @@ abstract class IntegrationTestCase extends TestCase
 
     /** The SDK key of every delivery client the harness builds. */
     private const TEST_SDK_KEY = 'qfg-itd-test-sdk-key';
+
+    /** The SDK key a telemetry client authenticates its POSTs with. */
+    private const TELEMETRY_SDK_KEY = 'itd-telemetry-key';
 
     /**
      * Env vars every case starts with, as in sdk-ruby's test_helpers.rb and
@@ -213,6 +219,216 @@ abstract class IntegrationTestCase extends TestCase
         $this->stubs[] = $stub;
 
         return $stub->url();
+    }
+
+    /**
+     * A buildClient() client with telemetry on, posting to a local sink
+     * that answers 200. $options: globalContext, collectEvaluationSummaries,
+     * contextUploadMode.
+     *
+     * @param array<string, mixed> $options
+     *
+     * @return array{Client, HttpStub}
+     */
+    protected function startTelemetryClient(array $options): array
+    {
+        $sink = HttpStub::always(200, '{}');
+        $this->stubs[] = $sink;
+        $client = $this->buildClient(array_merge([
+            'sdkKey' => self::TELEMETRY_SDK_KEY,
+            'telemetry' => true,
+            'telemetryUrl' => $sink->url(),
+        ], $options));
+
+        return [$client, $sink];
+    }
+
+    /**
+     * Close the client (its shutdown flush POSTs the live window), then
+     * compare the $aggregator projection of every event the sink received
+     * with $expected (null = nothing of that kind). Every kind travels in
+     * the one /api/v1/telemetry/ POST; the YAML's legacy
+     * /api/v1/context-shapes endpoint names the event, not a request.
+     */
+    protected function assertTelemetryPost(Client $client, HttpStub $sink, string $aggregator, mixed $expected, string $endpoint, ?string $redactedPattern = null): void
+    {
+        self::assertContains($endpoint, ['/api/v1/telemetry', '/api/v1/context-shapes'], "unknown telemetry endpoint {$endpoint}");
+        $client->close();
+
+        $events = [];
+        foreach ($sink->requests() as $request) {
+            self::assertSame('POST', $request['method'], 'telemetry request method');
+            self::assertSame('/api/v1/telemetry', rtrim((string) parse_url($request['uri'], PHP_URL_PATH), '/'), 'telemetry POST path');
+            self::assertSame('Basic ' . base64_encode('1:' . self::TELEMETRY_SDK_KEY), $request['headers']['authorization'] ?? null, 'telemetry Authorization header');
+            self::assertMatchesRegularExpression('/^php-\d+\.\d+\.\d+/', $request['headers']['x-quonfig-sdk-version'] ?? '', 'X-Quonfig-SDK-Version header');
+            $payload = json_decode($request['body'], true, 512, JSON_THROW_ON_ERROR);
+            self::assertIsArray($payload);
+            self::assertIsString($payload['instanceHash'] ?? null, 'instanceHash');
+            self::assertIsArray($payload['events'] ?? null, 'events');
+            foreach ($payload['events'] as $event) {
+                $events[] = $event;
+            }
+        }
+
+        match ($aggregator) {
+            'evaluation_summary' => $this->assertSummaryWire(self::eventsOfKind($events, 'summaries'), $expected, $redactedPattern),
+            'context_shape' => $this->assertShapeWire(self::eventsOfKind($events, 'contextShapes'), $expected),
+            'example_contexts' => $this->assertExampleWire(self::eventsOfKind($events, 'exampleContexts'), $expected),
+            default => self::fail("unknown telemetry aggregator {$aggregator}"),
+        };
+    }
+
+    /**
+     * @param list<mixed> $events
+     *
+     * @return list<array<mixed>>
+     */
+    private static function eventsOfKind(array $events, string $wireKey): array
+    {
+        $out = [];
+        foreach ($events as $event) {
+            if (\is_array($event) && isset($event[$wireKey]) && \is_array($event[$wireKey])) {
+                $out[] = $event[$wireKey];
+            }
+        }
+
+        return $out;
+    }
+
+    /** @param list<array<mixed>> $summaries */
+    private function assertSummaryWire(array $summaries, mixed $expected, ?string $redactedPattern): void
+    {
+        $got = [];
+        foreach ($summaries as $window) {
+            foreach ((array) ($window['summaries'] ?? []) as $summary) {
+                foreach ((array) ($summary['counters'] ?? []) as $c) {
+                    $got[] = [
+                        'key' => $summary['key'] ?? null,
+                        'type' => strtoupper((string) ($summary['type'] ?? '')),
+                        'count' => (int) ($c['count'] ?? 0),
+                        'reason' => (int) ($c['reason'] ?? 0),
+                        'row' => (int) ($c['configRowIndex'] ?? 0),
+                        'cond' => (int) ($c['conditionalValueIndex'] ?? 0),
+                        'weighted' => (int) ($c['weightedValueIndex'] ?? 0),
+                        'selected' => $c['selectedValue'] ?? null,
+                    ];
+                }
+            }
+        }
+        if ($expected === null) {
+            self::assertSame([], $got, 'expected no evaluation summaries');
+
+            return;
+        }
+        self::assertIsArray($expected);
+        $want = [];
+        foreach ($expected as $row) {
+            self::assertIsArray($row);
+            self::assertArrayHasKey('selected_value', $row, 'evaluation_summary expected row has no selected_value');
+            $sum = (array) ($row['summary'] ?? []);
+            $want[] = [
+                'key' => $row['key'] ?? null,
+                'type' => strtoupper((string) ($row['type'] ?? '')),
+                'count' => (int) ($row['count'] ?? 0),
+                'reason' => (int) ($row['reason'] ?? 0),
+                'row' => (int) ($sum['config_row_index'] ?? 0),
+                'cond' => (int) ($sum['conditional_value_index'] ?? 0),
+                'weighted' => (int) ($sum['weighted_value_index'] ?? 0),
+                'selected' => $row['selected_value'],
+            ];
+        }
+        // A redacted expectation matches a wire {"string": s} with s
+        // matching the pattern; the rest of the row compares exactly.
+        foreach ($want as $i => $w) {
+            if ($w['selected'] !== ['redacted' => true]) {
+                continue;
+            }
+            self::assertNotNull($redactedPattern, 'a redacted expected row needs a pattern');
+            foreach ($got as $g) {
+                $s = \is_array($g['selected']) && array_keys($g['selected']) === ['string'] ? $g['selected']['string'] : null;
+                if (\is_string($s) && preg_match($redactedPattern, $s) === 1 && array_diff_key($g, ['selected' => 1]) === array_diff_key($w, ['selected' => 1])) {
+                    $want[$i]['selected'] = $g['selected'];
+                    break;
+                }
+            }
+        }
+        self::assertSame(self::sortedRows($want), self::sortedRows($got), 'evaluation summary mismatch');
+    }
+
+    /**
+     * @param list<array<string, mixed>> $rows
+     *
+     * @return list<string>
+     */
+    private static function sortedRows(array $rows): array
+    {
+        $out = array_map(static fn(array $r): string => json_encode(self::canonical($r), JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION), $rows);
+        sort($out);
+
+        return $out;
+    }
+
+    /** JSON with object keys sorted and whole floats as ints, for comparison. */
+    private static function canonical(mixed $v): mixed
+    {
+        if (\is_float($v) && floor($v) === $v && abs($v) < 2 ** 53) {
+            return (int) $v;
+        }
+        if (!\is_array($v)) {
+            return $v;
+        }
+        if (!array_is_list($v)) {
+            ksort($v, SORT_STRING);
+        }
+
+        return array_map(self::canonical(...), $v);
+    }
+
+    /** @param list<array<mixed>> $shapeEvents */
+    private function assertShapeWire(array $shapeEvents, mixed $expected): void
+    {
+        $got = [];
+        foreach ($shapeEvents as $event) {
+            foreach ((array) ($event['shapes'] ?? []) as $shape) {
+                $name = (string) ($shape['name'] ?? '');
+                self::assertArrayNotHasKey($name, $got, "context shape {$name} reported more than once");
+                $got[$name] = array_map('intval', (array) ($shape['fieldTypes'] ?? []));
+            }
+        }
+        if ($expected === null) {
+            self::assertSame([], $got, 'expected no context shapes');
+
+            return;
+        }
+        self::assertIsArray($expected);
+        $want = [];
+        foreach ($expected as $row) {
+            self::assertIsArray($row);
+            $want[(string) $row['name']] = array_map('intval', (array) ($row['field_types'] ?? []));
+        }
+        self::assertSame(self::canonical($want), self::canonical($got), 'context shape mismatch');
+    }
+
+    /** @param list<array<mixed>> $exampleEvents */
+    private function assertExampleWire(array $exampleEvents, mixed $expected): void
+    {
+        $got = [];
+        foreach ($exampleEvents as $event) {
+            foreach ((array) ($event['examples'] ?? []) as $example) {
+                $flat = [];
+                foreach ((array) ($example['contextSet']['contexts'] ?? []) as $ctx) {
+                    $flat[(string) ($ctx['type'] ?? '')] = $ctx['values'] ?? null;
+                }
+                $got[] = $flat;
+            }
+        }
+        if ($expected === null) {
+            self::assertSame([], $got, 'expected no example contexts');
+
+            return;
+        }
+        self::assertCount(1, $got, 'expected exactly one example context');
+        self::assertSame(self::canonical($expected), self::canonical($got[0]), 'example context mismatch');
     }
 
     /** This test's own snapshot store directory. */

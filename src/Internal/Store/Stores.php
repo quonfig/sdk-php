@@ -8,9 +8,8 @@ use Psr\Log\LoggerInterface;
 
 /**
  * Picks the snapshot store (plan D3):
- *   - storePath set: a file in that directory (the refresher mode, and
- *     what a deploy that shares one store between the CLI and FPM uses),
- *     backed by APCu, else the per-user temp-dir file;
+ *   - storePath set: a file in that directory, backed by APCu, else the
+ *     per-user temp-dir file;
  *   - else APCu when it is enabled, backed by the per-user temp-dir file;
  *   - else the per-user temp-dir file, sys_get_temp_dir()/quonfig-<uid>
  *     (0700, files 0600).

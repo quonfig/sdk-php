@@ -36,9 +36,6 @@ final class StoreRecord
     /** 200s the generation guard accepted into this store. */
     public int $installCount = 0;
 
-    /** Set by the `quonfig refresh` command (P6); null in lazy mode. */
-    public ?float $refresherHeartbeatAt = null;
-
     public ?FailureRecord $failure = null;
 
     /** When the last staleness WARN was logged. */

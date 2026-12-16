@@ -17,8 +17,8 @@ use Quonfig\Internal\Store\StoreRecord;
 /**
  * Delivery mode on a shared-nothing runtime: obtain a snapshot from the
  * host's shared store, or, on a cold host, run the init loop; refresh a
- * stale snapshot after the response. One class for the request path, the
- * refresher and the CLI (plan sections 1, 3 and 6).
+ * stale snapshot after the response. One class for the request path and
+ * long-lived workers (plan sections 1, 3 and 6).
  *
  * Init loop (sdk-go init.go): hedged attempts with backoff 0.5s, 1s, 2s, ...
  * (x[0.8, 1.2], capped at 30s) until initTimeout; initTimeout <= 0 is one
@@ -54,6 +54,8 @@ final class Delivery
     /**
      * @param list<string>          $urls   delivery base URLs, primary first
      * @param (\Closure(): float)|null $random uniform in [0, 1), for jitter
+     * @param (\Closure(string): void)|null $onFailover gets each failover
+     *                                    counter (telemetry Window::FAILOVER_COUNTERS)
      */
     public function __construct(
         private readonly Transport $transport,
@@ -63,6 +65,7 @@ final class Delivery
         private readonly DeliveryConfig $config,
         private readonly Clock $clock,
         ?\Closure $random = null,
+        private readonly ?\Closure $onFailover = null,
     ) {
         $this->random = $random ?? static fn(): float => mt_rand() / (mt_getrandmax() + 1);
     }
@@ -526,10 +529,15 @@ final class Delivery
                     }
                     ++$record->installCount;
                     $record->resolvedFrom = $leg->index === 0 ? 'primary' : 'secondary';
+                    $this->failover($leg->index === 0 ? 'resolvedFromPrimary' : 'resolvedFromSecondary');
                     if ($leg->etag !== null) {
                         $record->etags[Urls::redact($leg->url)] = $leg->etag;
                     }
                     $outcome->installed = true;
+                } elseif ($generation > 0 && $generation < $record->generation) {
+                    // Strictly older: a leg trying to move the host back
+                    // (an equal generation is a routine no-op, not counted).
+                    $this->failover('guardRejected');
                 } elseif ($generation > 0 && $generation === $record->generation && $leg->etag !== null) {
                     // An equal generation is a no-op that keeps its ETag. A
                     // strictly older or gen<=0 payload leaves the previous
@@ -541,7 +549,25 @@ final class Delivery
             },
         );
 
+        foreach ($outcome->legs as $leg) {
+            if ($leg->index > 0) {
+                $this->failover('hedgeFired');
+                break;
+            }
+        }
+
         return $outcome;
+    }
+
+    private function failover(string $counter): void
+    {
+        if ($this->onFailover !== null) {
+            try {
+                ($this->onFailover)($counter);
+            } catch (\Throwable) {
+                // Telemetry never breaks delivery.
+            }
+        }
     }
 
     private function shouldInstall(StoreRecord $record, ConfigEnvelope $envelope): bool

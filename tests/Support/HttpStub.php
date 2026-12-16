@@ -77,12 +77,14 @@ final class HttpStub
         return "http://127.0.0.1:{$this->port}";
     }
 
-    /** @return list<array{method: string, uri: string, headers: array<string, string>}> */
+    /** @return list<array{method: string, uri: string, headers: array<string, string>, body: string}> */
     public function requests(): array
     {
         $out = [];
         foreach (file($this->dir . '/requests.jsonl', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
-            $out[] = json_decode($line, true, 512, JSON_THROW_ON_ERROR);
+            $r = json_decode($line, true, 512, JSON_THROW_ON_ERROR);
+            $r['body'] = base64_decode((string) ($r['body'] ?? ''), true) ?: '';
+            $out[] = $r;
         }
 
         return $out;

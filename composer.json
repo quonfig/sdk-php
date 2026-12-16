@@ -47,6 +47,7 @@
     "scripts": {
         "test": "phpunit",
         "bench": "php bench/per-request.php",
+        "bench-telemetry": "php -d apc.enable_cli=1 bench/telemetry-contention.php",
         "phpstan": "phpstan analyse --memory-limit=1G",
         "cs": "php-cs-fixer fix --dry-run --diff",
         "cs-fix": "php-cs-fixer fix"

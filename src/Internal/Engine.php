@@ -19,6 +19,7 @@ use Quonfig\Internal\Evaluator\ContextSet;
 use Quonfig\Internal\Evaluator\EvalMatch;
 use Quonfig\Internal\Evaluator\Evaluator;
 use Quonfig\Internal\Qf1\Reader;
+use Quonfig\Internal\Telemetry\Telemetry;
 
 /**
  * The read path shared by Client and BoundClient: evaluate, resolve and
@@ -71,6 +72,7 @@ final class Engine
         private readonly string $onNoDefault,
         private readonly LoggerInterface $logger,
         private readonly ?string $loggerKey = null,
+        private readonly ?Telemetry $telemetry = null,
     ) {
         $this->ready = $envelope !== null;
         $this->envelope = $envelope ?? new ConfigEnvelope([], new Envelope\Meta('', '', '', 0));
@@ -171,13 +173,15 @@ final class Engine
             if ($config === null) {
                 return new EvaluationDetails(null, 'ERROR', 'FLAG_NOT_FOUND', "no value found for key \"{$key}\"");
             }
-            $match = $this->match($key, $this->contextFor($bound, $context));
+            $evalContext = $this->contextFor($bound, $context);
+            $this->telemetry?->recordContext($evalContext);
+            $match = $this->match($key, $evalContext);
             if ($match === null) {
                 return new EvaluationDetails(null, 'DEFAULT');
             }
             // The stored form: a malformed stored number is reported as
             // stored, as in sdk-node and sdk-go (only typed reads check it).
-            $value = $this->resolver->resolve($match->value, $config);
+            $value = $this->resolveRecorded($match, $config);
         } catch (UnableToCoerce $e) {
             return new EvaluationDetails(null, 'ERROR', 'PARSE_ERROR', $e->getMessage());
         } catch (\Throwable $e) {
@@ -260,10 +264,11 @@ final class Engine
      * The resolved value of $key, or null for a missing key or no match.
      *
      * The one evaluation point shared by read() (every typed getter),
-     * featureIsOn() and shouldLog()/shouldLogPath(). Evaluation telemetry
-     * and example-context capture (bead qfg-mbxe1.11) must hook here, not in
-     * read(), so log-level checks and their quonfig-sdk-logging context are
-     * reported too (sdk-go ShouldLog reads through GetStringValue).
+     * featureIsOn() and shouldLog()/shouldLogPath(). Telemetry hooks here,
+     * not in read(), so log-level checks and their quonfig-sdk-logging
+     * context are reported too (sdk-go ShouldLog reads through
+     * GetStringValue): the context before evaluation, the evaluation once
+     * it matched (sdk-go quonfig.go lookup).
      *
      * @throws MissingEnvVar
      * @throws UnableToCoerce
@@ -275,12 +280,38 @@ final class Engine
         if ($config === null) {
             return null;
         }
+        $this->telemetry?->recordContext($context);
         $match = $this->match($key, $context);
         if ($match === null) {
             return null;
         }
 
-        return $this->resolver->resolve($match->value, $config);
+        return $this->resolveRecorded($match, $config);
+    }
+
+    /**
+     * Resolve a match and count the evaluation, also when resolving fails
+     * (as sdk-go does: the counter then reports the stored value).
+     *
+     * @throws MissingEnvVar
+     * @throws UnableToCoerce
+     * @throws UnableToDecrypt
+     */
+    private function resolveRecorded(EvalMatch $match, Envelope\Config $config): Value
+    {
+        if ($this->telemetry === null) {
+            return $this->resolver->resolve($match->value, $config);
+        }
+        try {
+            $resolved = $this->resolver->resolve($match->value, $config);
+        } catch (\Throwable $e) {
+            $this->telemetry->recordEvaluation($config, $match, null);
+
+            throw $e;
+        }
+        $this->telemetry->recordEvaluation($config, $match, $resolved);
+
+        return $resolved;
     }
 
     private function match(string $key, ContextSet $context): ?EvalMatch

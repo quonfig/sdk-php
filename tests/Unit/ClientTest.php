@@ -43,7 +43,7 @@ final class ClientTest extends TestCase
 
     private function client(array $options = []): Client
     {
-        return new Client($options + ['dataDir' => $this->dir, 'environment' => 'Production', 'logger' => new CapturingLogger()]);
+        return new Client($options + ['dataDir' => $this->dir, 'environment' => 'Production', 'logger' => new CapturingLogger(), 'telemetry' => false]);
     }
 
     public function testAnUnknownOptionIsRejected(): void

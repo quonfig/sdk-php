@@ -16,11 +16,7 @@
         <!--
             Generated from integration-test-data (see scripts/check-itd-refs.sh
             and the "Check generated integration tests" CI step). Every file in
-            tests/Integration is generated and committed, but a suite runs here
-            only once the SDK makes it green (plan 2026-12-15-sdk-php.md section
-            8, "Suite to phase"). Not run yet:
-              PostTest.php                 P7, telemetry (qfg-mbxe1 .3k)
-              TelemetryTest.php            P7, telemetry (qfg-mbxe1 .3k)
+            tests/Integration is generated and committed, and every suite runs.
         -->
         <testsuite name="integration">
             <file>tests/Integration/GetTest.php</file>
@@ -34,6 +30,8 @@
             <file>tests/Integration/DevOverridesTest.php</file>
             <file>tests/Integration/GetOrRaiseTest.php</file>
             <file>tests/Integration/DeliveryEnvironmentTest.php</file>
+            <file>tests/Integration/PostTest.php</file>
+            <file>tests/Integration/TelemetryTest.php</file>
         </testsuite>
     </testsuites>
     <source>

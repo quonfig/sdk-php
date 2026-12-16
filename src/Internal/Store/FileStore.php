@@ -10,8 +10,8 @@ namespace Quonfig\Internal\Store;
  * flock(LOCK_EX|LOCK_NB).
  *
  * An explicit storePath is shared: files are created group-readable/
- * writable (0664, directory 2775) so a refresher and the FPM user can
- * share them through a common group. The per-user temp-dir fallback is
+ * writable (0664, directory 2775) so processes running as different
+ * users can share them through a common group. The per-user temp-dir fallback is
  * private: directory 0700, files 0600, and a directory another user owns
  * or can write is refused, since the snapshot holds config values and
  * anyone who can replace it decides what the app serves.
