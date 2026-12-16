@@ -95,7 +95,7 @@ final class ApcuTelemetry extends Telemetry
         float $interval = self::SYNC_INTERVAL,
     ) {
         parent::__construct($poster, $url, $logger, $clock, $collectSummaries, $contextMode, $interval);
-        $this->stateTtl = 0; // EXPERIMENT: A/B the append tail against TTLs
+        $this->stateTtl = max(self::STATE_TTL, (int) ceil(10 * $interval));
         $this->localOpenedAt = $clock->now();
         // Read once per client (once per request): never on the
         // evaluation path.
