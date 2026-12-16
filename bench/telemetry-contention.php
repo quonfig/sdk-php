@@ -16,9 +16,12 @@ declare(strict_types=1);
 // missed, 0 otherwise (and when APCu or pcntl is unavailable).
 //
 // The p99 is printed beside a control: a window of the same shape
-// serialized and read back in process memory, with no APCu. On a shared 4-CPU runner the
-// tail of both is the scheduler (a worker descheduled mid-call), not the
-// shared window, so the p99 is reported, not gated.
+// serialized and read back in process memory, with no APCu. On the 4-CPU
+// CI runner the control's p99 stays under 0.2ms while the append's p99
+// runs 4-34ms, so the tail is APCu (its cache-wide lock, contended by the
+// other workers' appends and the compaction), not the scheduler. The p99
+// is reported, not gated: whether that tail is acceptable for T2 as the
+// default is an open review question (qfg-mbxe1.11).
 //
 //   php -d apc.enable_cli=1 bench/telemetry-contention.php [workers=200] [requests=50]
 
