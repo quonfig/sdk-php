@@ -13,6 +13,28 @@
         <testsuite name="unit">
             <directory>tests/Unit</directory>
         </testsuite>
+        <!--
+            Generated from integration-test-data (see scripts/check-itd-refs.sh
+            and the "Check generated integration tests" CI step). Every file in
+            tests/Integration is generated and committed, but a suite runs here
+            only once the SDK makes it green (plan 2026-12-15-sdk-php.md section
+            8, "Suite to phase"). Not run yet:
+              GetOrRaiseTest.php           P3 non-init cases; P5c init cases (qfg-mbxe1 .3e/.3i)
+              DeliveryEnvironmentTest.php  P5c, delivery mode (qfg-mbxe1 .3i)
+              PostTest.php                 P7, telemetry (qfg-mbxe1 .3k)
+              TelemetryTest.php            P7, telemetry (qfg-mbxe1 .3k)
+        -->
+        <testsuite name="integration">
+            <file>tests/Integration/GetTest.php</file>
+            <file>tests/Integration/EnabledTest.php</file>
+            <file>tests/Integration/EnabledWithContextsTest.php</file>
+            <file>tests/Integration/GetFeatureFlagTest.php</file>
+            <file>tests/Integration/GetWeightedValuesTest.php</file>
+            <file>tests/Integration/ContextPrecedenceTest.php</file>
+            <file>tests/Integration/DatadirEnvironmentTest.php</file>
+            <file>tests/Integration/DatadirValueTypeTest.php</file>
+            <file>tests/Integration/DevOverridesTest.php</file>
+        </testsuite>
     </testsuites>
     <source>
         <include>
