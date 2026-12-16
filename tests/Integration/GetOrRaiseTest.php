@@ -26,9 +26,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getString('my-missing-key');
-            self::fail('expected \\Quonfig\\Exception\\MissingDefault');
-        } catch (\Quonfig\Exception\MissingDefault $e) {
-            self::assertInstanceOf(\Quonfig\Exception\MissingDefault::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\MissingDefaultError');
+        } catch (\Quonfig\Exception\MissingDefaultError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\MissingDefaultError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -48,8 +48,8 @@ final class GetOrRaiseTest extends IntegrationTestCase
         [$client, $err, $elapsedMs] = $this->initFailureClient(null, ['http://127.0.0.1:1', 'http://127.0.0.1:2'], [], null, 0);
         self::assertNotNull($err, 'new Client() must throw (onInitFailure default = fail)');
         self::assertNull($client, 'onInitFailure fail returns no client');
-        self::assertInstanceOf(\Quonfig\Exception\InitFailed::class, $err);
-        self::assertNotInstanceOf(\Quonfig\Exception\InitializationTimeout::class, $err, 'reason unavailable, not the init timeout');
+        self::assertInstanceOf(\Quonfig\Exception\InitializationError::class, $err);
+        self::assertNotInstanceOf(\Quonfig\Exception\InitializationTimeoutError::class, $err, 'reason unavailable, not the init timeout');
         self::assertSame('unavailable', $err->reason);
         self::assertLessThan(8000, $elapsedMs);
         $this->allowAnyLogs();
@@ -61,7 +61,7 @@ final class GetOrRaiseTest extends IntegrationTestCase
         [$client, $err, $elapsedMs] = $this->initFailureClient('fail', ['http://192.0.2.1:8001', 'http://192.0.2.1:8002'], [], null, 200);
         self::assertNotNull($err, 'new Client() must throw (onInitFailure fail)');
         self::assertNull($client, 'onInitFailure fail returns no client');
-        self::assertInstanceOf(\Quonfig\Exception\InitializationTimeout::class, $err);
+        self::assertInstanceOf(\Quonfig\Exception\InitializationTimeoutError::class, $err);
         self::assertSame('timeout', $err->reason);
         self::assertLessThan(2000, $elapsedMs);
         $this->allowAnyLogs();
@@ -73,8 +73,8 @@ final class GetOrRaiseTest extends IntegrationTestCase
         [$client, $err, $elapsedMs] = $this->initFailureClient('fail', [], [401, 401], null, 8000);
         self::assertNotNull($err, 'new Client() must throw (onInitFailure fail)');
         self::assertNull($client, 'onInitFailure fail returns no client');
-        self::assertInstanceOf(\Quonfig\Exception\InitFailed::class, $err);
-        self::assertNotInstanceOf(\Quonfig\Exception\InitializationTimeout::class, $err, 'reason unauthorized, not the init timeout');
+        self::assertInstanceOf(\Quonfig\Exception\InitializationError::class, $err);
+        self::assertNotInstanceOf(\Quonfig\Exception\InitializationTimeoutError::class, $err, 'reason unauthorized, not the init timeout');
         self::assertSame('unauthorized', $err->reason);
         self::assertLessThan(4000, $elapsedMs);
         $this->allowAnyLogs();
@@ -99,9 +99,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         self::assertNotNull($client);
         try {
             $client->getString('any-key');
-            self::fail('expected \\Quonfig\\Exception\\MissingDefault');
-        } catch (\Quonfig\Exception\MissingDefault $e) {
-            self::assertInstanceOf(\Quonfig\Exception\MissingDefault::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\MissingDefaultError');
+        } catch (\Quonfig\Exception\MissingDefaultError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\MissingDefaultError::class, $e);
         }
         $this->allowAnyLogs();
     }
@@ -112,8 +112,8 @@ final class GetOrRaiseTest extends IntegrationTestCase
         [$client, $err, $elapsedMs] = $this->initFailureClient('raise', ['http://127.0.0.1:1', 'http://127.0.0.1:2'], [], null, 0);
         self::assertNotNull($err, 'new Client() must throw (onInitFailure raise)');
         self::assertNull($client, 'onInitFailure fail returns no client');
-        self::assertInstanceOf(\Quonfig\Exception\InitFailed::class, $err);
-        self::assertNotInstanceOf(\Quonfig\Exception\InitializationTimeout::class, $err, 'reason unavailable, not the init timeout');
+        self::assertInstanceOf(\Quonfig\Exception\InitializationError::class, $err);
+        self::assertNotInstanceOf(\Quonfig\Exception\InitializationTimeoutError::class, $err, 'reason unavailable, not the init timeout');
         self::assertSame('unavailable', $err->reason);
         self::assertLessThan(8000, $elapsedMs);
         $this->allowAnyLogs();
@@ -127,9 +127,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         self::assertNotNull($client);
         try {
             $client->getString('any-key');
-            self::fail('expected \\Quonfig\\Exception\\MissingDefault');
-        } catch (\Quonfig\Exception\MissingDefault $e) {
-            self::assertInstanceOf(\Quonfig\Exception\MissingDefault::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\MissingDefaultError');
+        } catch (\Quonfig\Exception\MissingDefaultError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\MissingDefaultError::class, $e);
         }
         $this->allowAnyLogs();
     }
@@ -218,8 +218,8 @@ final class GetOrRaiseTest extends IntegrationTestCase
         [$client, $err] = $this->initFailureClient('continue', ['http://127.0.0.1:1', 'http://127.0.0.1:2'], [], null, 500);
         self::assertNull($err, 'onInitFailure continue: new Client() must return');
         self::assertNotNull($client);
-        $actual = $client->featureIsOn('any-flag');
-        self::assertSame(false, $actual, '$client->featureIsOn(\'any-flag\')');
+        $actual = $client->isEnabled('any-flag');
+        self::assertSame(false, $actual, '$client->isEnabled(\'any-flag\')');
         $this->allowAnyLogs();
     }
 
@@ -231,9 +231,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         self::assertNotNull($client);
         try {
             $client->getInt('any-key');
-            self::fail('expected \\Quonfig\\Exception\\MissingDefault');
-        } catch (\Quonfig\Exception\MissingDefault $e) {
-            self::assertInstanceOf(\Quonfig\Exception\MissingDefault::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\MissingDefaultError');
+        } catch (\Quonfig\Exception\MissingDefaultError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\MissingDefaultError::class, $e);
         }
         $this->allowAnyLogs();
     }
@@ -246,9 +246,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         self::assertNotNull($client);
         try {
             $client->getFloat('any-key');
-            self::fail('expected \\Quonfig\\Exception\\MissingDefault');
-        } catch (\Quonfig\Exception\MissingDefault $e) {
-            self::assertInstanceOf(\Quonfig\Exception\MissingDefault::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\MissingDefaultError');
+        } catch (\Quonfig\Exception\MissingDefaultError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\MissingDefaultError::class, $e);
         }
         $this->allowAnyLogs();
     }
@@ -261,9 +261,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         self::assertNotNull($client);
         try {
             $client->getBool('any-key');
-            self::fail('expected \\Quonfig\\Exception\\MissingDefault');
-        } catch (\Quonfig\Exception\MissingDefault $e) {
-            self::assertInstanceOf(\Quonfig\Exception\MissingDefault::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\MissingDefaultError');
+        } catch (\Quonfig\Exception\MissingDefaultError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\MissingDefaultError::class, $e);
         }
         $this->allowAnyLogs();
     }
@@ -276,9 +276,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         self::assertNotNull($client);
         try {
             $client->getStringList('any-key');
-            self::fail('expected \\Quonfig\\Exception\\MissingDefault');
-        } catch (\Quonfig\Exception\MissingDefault $e) {
-            self::assertInstanceOf(\Quonfig\Exception\MissingDefault::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\MissingDefaultError');
+        } catch (\Quonfig\Exception\MissingDefaultError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\MissingDefaultError::class, $e);
         }
         $this->allowAnyLogs();
     }
@@ -291,9 +291,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         self::assertNotNull($client);
         try {
             $client->getDuration('any-key');
-            self::fail('expected \\Quonfig\\Exception\\MissingDefault');
-        } catch (\Quonfig\Exception\MissingDefault $e) {
-            self::assertInstanceOf(\Quonfig\Exception\MissingDefault::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\MissingDefaultError');
+        } catch (\Quonfig\Exception\MissingDefaultError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\MissingDefaultError::class, $e);
         }
         $this->allowAnyLogs();
     }
@@ -306,9 +306,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         self::assertNotNull($client);
         try {
             $client->getJson('any-key');
-            self::fail('expected \\Quonfig\\Exception\\MissingDefault');
-        } catch (\Quonfig\Exception\MissingDefault $e) {
-            self::assertInstanceOf(\Quonfig\Exception\MissingDefault::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\MissingDefaultError');
+        } catch (\Quonfig\Exception\MissingDefaultError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\MissingDefaultError::class, $e);
         }
         $this->allowAnyLogs();
     }
@@ -319,8 +319,8 @@ final class GetOrRaiseTest extends IntegrationTestCase
         [$client, $err, $elapsedMs] = $this->initFailureClient('fail', [], [404, 404], null, 8000);
         self::assertNotNull($err, 'new Client() must throw (onInitFailure fail)');
         self::assertNull($client, 'onInitFailure fail returns no client');
-        self::assertInstanceOf(\Quonfig\Exception\InitFailed::class, $err);
-        self::assertNotInstanceOf(\Quonfig\Exception\InitializationTimeout::class, $err, 'reason unauthorized, not the init timeout');
+        self::assertInstanceOf(\Quonfig\Exception\InitializationError::class, $err);
+        self::assertNotInstanceOf(\Quonfig\Exception\InitializationTimeoutError::class, $err, 'reason unauthorized, not the init timeout');
         self::assertSame('unauthorized', $err->reason);
         self::assertLessThan(4000, $elapsedMs);
         $this->allowAnyLogs();
@@ -332,8 +332,8 @@ final class GetOrRaiseTest extends IntegrationTestCase
         [$client, $err, $elapsedMs] = $this->initFailureClient('fail', [], [410, 410], null, 8000);
         self::assertNotNull($err, 'new Client() must throw (onInitFailure fail)');
         self::assertNull($client, 'onInitFailure fail returns no client');
-        self::assertInstanceOf(\Quonfig\Exception\InitFailed::class, $err);
-        self::assertNotInstanceOf(\Quonfig\Exception\InitializationTimeout::class, $err, 'reason unauthorized, not the init timeout');
+        self::assertInstanceOf(\Quonfig\Exception\InitializationError::class, $err);
+        self::assertNotInstanceOf(\Quonfig\Exception\InitializationTimeoutError::class, $err, 'reason unauthorized, not the init timeout');
         self::assertSame('unauthorized', $err->reason);
         self::assertLessThan(4000, $elapsedMs);
         $this->allowAnyLogs();
@@ -345,8 +345,8 @@ final class GetOrRaiseTest extends IntegrationTestCase
         [$client, $err, $elapsedMs] = $this->initFailureClient('fail', [], [401, 503], null, 0);
         self::assertNotNull($err, 'new Client() must throw (onInitFailure fail)');
         self::assertNull($client, 'onInitFailure fail returns no client');
-        self::assertInstanceOf(\Quonfig\Exception\InitFailed::class, $err);
-        self::assertNotInstanceOf(\Quonfig\Exception\InitializationTimeout::class, $err, 'reason unavailable, not the init timeout');
+        self::assertInstanceOf(\Quonfig\Exception\InitializationError::class, $err);
+        self::assertNotInstanceOf(\Quonfig\Exception\InitializationTimeoutError::class, $err, 'reason unavailable, not the init timeout');
         self::assertSame('unavailable', $err->reason);
         self::assertLessThan(5000, $elapsedMs);
         $this->allowAnyLogs();
@@ -358,8 +358,8 @@ final class GetOrRaiseTest extends IntegrationTestCase
         [$client, $err, $elapsedMs] = $this->initFailureClient('fail', ['', 'http://192.0.2.1:8002'], [401, 0], null, 9000);
         self::assertNotNull($err, 'new Client() must throw (onInitFailure fail)');
         self::assertNull($client, 'onInitFailure fail returns no client');
-        self::assertInstanceOf(\Quonfig\Exception\InitFailed::class, $err);
-        self::assertNotInstanceOf(\Quonfig\Exception\InitializationTimeout::class, $err, 'reason unavailable, not the init timeout');
+        self::assertInstanceOf(\Quonfig\Exception\InitializationError::class, $err);
+        self::assertNotInstanceOf(\Quonfig\Exception\InitializationTimeoutError::class, $err, 'reason unavailable, not the init timeout');
         self::assertSame('unavailable', $err->reason);
         self::assertLessThan(12000, $elapsedMs);
         $this->allowAnyLogs();
@@ -371,8 +371,8 @@ final class GetOrRaiseTest extends IntegrationTestCase
         [$client, $err, $elapsedMs] = $this->initFailureClient('fail', ['http://127.0.0.1:1', 'http://127.0.0.1:2'], [], null, 0);
         self::assertNotNull($err, 'new Client() must throw (onInitFailure fail)');
         self::assertNull($client, 'onInitFailure fail returns no client');
-        self::assertInstanceOf(\Quonfig\Exception\InitFailed::class, $err);
-        self::assertNotInstanceOf(\Quonfig\Exception\InitializationTimeout::class, $err, 'reason unavailable, not the init timeout');
+        self::assertInstanceOf(\Quonfig\Exception\InitializationError::class, $err);
+        self::assertNotInstanceOf(\Quonfig\Exception\InitializationTimeoutError::class, $err, 'reason unavailable, not the init timeout');
         self::assertSame('unavailable', $err->reason);
         self::assertLessThan(8000, $elapsedMs);
         $this->allowAnyLogs();
@@ -395,7 +395,7 @@ final class GetOrRaiseTest extends IntegrationTestCase
         [$client, $err, $elapsedMs] = $this->initFailureClient('fail', ['http://192.0.2.1:8001', 'http://192.0.2.1:8002'], [], null, 10000);
         self::assertNotNull($err, 'new Client() must throw (onInitFailure fail)');
         self::assertNull($client, 'onInitFailure fail returns no client');
-        self::assertInstanceOf(\Quonfig\Exception\InitializationTimeout::class, $err);
+        self::assertInstanceOf(\Quonfig\Exception\InitializationTimeoutError::class, $err);
         self::assertSame('timeout', $err->reason);
         self::assertLessThan(14000, $elapsedMs);
         $this->allowAnyLogs();
@@ -407,8 +407,8 @@ final class GetOrRaiseTest extends IntegrationTestCase
         [$client, $err, $elapsedMs] = $this->initFailureClient('fail', ['http://qfguser:qfgsecret@127.0.0.1:1', 'http://qfguser:qfgsecret@127.0.0.1:2'], [], null, 0);
         self::assertNotNull($err, 'new Client() must throw (onInitFailure fail)');
         self::assertNull($client, 'onInitFailure fail returns no client');
-        self::assertInstanceOf(\Quonfig\Exception\InitFailed::class, $err);
-        self::assertNotInstanceOf(\Quonfig\Exception\InitializationTimeout::class, $err, 'reason unavailable, not the init timeout');
+        self::assertInstanceOf(\Quonfig\Exception\InitializationError::class, $err);
+        self::assertNotInstanceOf(\Quonfig\Exception\InitializationTimeoutError::class, $err, 'reason unavailable, not the init timeout');
         self::assertSame('unavailable', $err->reason);
         self::assertLessThan(8000, $elapsedMs);
         for ($e = $err; null !== $e; $e = $e->getPrevious()) {
@@ -424,8 +424,8 @@ final class GetOrRaiseTest extends IntegrationTestCase
         [$client, $err, $elapsedMs] = $this->initFailureClient('fail', [], [503, 503], 'upstream exploded: qfg-upstream-body-marker', 0);
         self::assertNotNull($err, 'new Client() must throw (onInitFailure fail)');
         self::assertNull($client, 'onInitFailure fail returns no client');
-        self::assertInstanceOf(\Quonfig\Exception\InitFailed::class, $err);
-        self::assertNotInstanceOf(\Quonfig\Exception\InitializationTimeout::class, $err, 'reason unavailable, not the init timeout');
+        self::assertInstanceOf(\Quonfig\Exception\InitializationError::class, $err);
+        self::assertNotInstanceOf(\Quonfig\Exception\InitializationTimeoutError::class, $err, 'reason unavailable, not the init timeout');
         self::assertSame('unavailable', $err->reason);
         self::assertLessThan(5000, $elapsedMs);
         for ($e = $err; null !== $e; $e = $e->getPrevious()) {
@@ -440,9 +440,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getString('provided.by.missing.env.var');
-            self::fail('expected \\Quonfig\\Exception\\MissingEnvVar');
-        } catch (\Quonfig\Exception\MissingEnvVar $e) {
-            self::assertInstanceOf(\Quonfig\Exception\MissingEnvVar::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\MissingEnvVarError');
+        } catch (\Quonfig\Exception\MissingEnvVarError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\MissingEnvVarError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -453,9 +453,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getString('weighted.variant.provided.missing', ['user' => ['tracking_id' => '92a202f2']]);
-            self::fail('expected \\Quonfig\\Exception\\MissingEnvVar');
-        } catch (\Quonfig\Exception\MissingEnvVar $e) {
-            self::assertInstanceOf(\Quonfig\Exception\MissingEnvVar::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\MissingEnvVarError');
+        } catch (\Quonfig\Exception\MissingEnvVarError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\MissingEnvVarError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -475,9 +475,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getInt('provided.not.a.number');
-            self::fail('expected \\Quonfig\\Exception\\UnableToCoerce');
-        } catch (\Quonfig\Exception\UnableToCoerce $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToCoerce::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\EnvVarParseError');
+        } catch (\Quonfig\Exception\EnvVarParseError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\EnvVarParseError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -489,9 +489,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getInt('provided.secret.not.an.int');
-            self::fail('expected \\Quonfig\\Exception\\UnableToCoerce');
-        } catch (\Quonfig\Exception\UnableToCoerce $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToCoerce::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\EnvVarParseError');
+        } catch (\Quonfig\Exception\EnvVarParseError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\EnvVarParseError::class, $e);
             self::assertStringContainsString('environment variable "QUONFIG_ITD_SECRET_ENV" cannot be converted to int for config "provided.secret.not.an.int"', $e->getMessage());
             self::assertStringNotContainsString('hunter2', $e->getMessage());
             self::assertStringNotContainsString('postgres://', $e->getMessage());
@@ -506,9 +506,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getFloat('provided.secret.not.a.double');
-            self::fail('expected \\Quonfig\\Exception\\UnableToCoerce');
-        } catch (\Quonfig\Exception\UnableToCoerce $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToCoerce::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\EnvVarParseError');
+        } catch (\Quonfig\Exception\EnvVarParseError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\EnvVarParseError::class, $e);
             self::assertStringContainsString('environment variable "QUONFIG_ITD_SECRET_ENV" cannot be converted to double for config "provided.secret.not.a.double"', $e->getMessage());
             self::assertStringNotContainsString('hunter2', $e->getMessage());
             self::assertStringNotContainsString('postgres://', $e->getMessage());
@@ -533,9 +533,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getString('qf1.secret.keyset.missing');
-            self::fail('expected \\Quonfig\\Exception\\UnableToDecrypt');
-        } catch (\Quonfig\Exception\UnableToDecrypt $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToDecrypt::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\DecryptionError');
+        } catch (\Quonfig\Exception\DecryptionError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\DecryptionError::class, $e);
             self::assertStringNotContainsString('qf1-priv-', $e->getMessage());
         }
         $this->acknowledgeExpectedWarnings();
@@ -548,9 +548,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getString('qf1.secret.key.not.held');
-            self::fail('expected \\Quonfig\\Exception\\UnableToDecrypt');
-        } catch (\Quonfig\Exception\UnableToDecrypt $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToDecrypt::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\DecryptionError');
+        } catch (\Quonfig\Exception\DecryptionError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\DecryptionError::class, $e);
             self::assertStringNotContainsString('qf1-priv-', $e->getMessage());
         }
         $this->acknowledgeExpectedWarnings();
@@ -563,9 +563,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getString('qf1.secret.cross.keyset');
-            self::fail('expected \\Quonfig\\Exception\\UnableToDecrypt');
-        } catch (\Quonfig\Exception\UnableToDecrypt $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToDecrypt::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\DecryptionError');
+        } catch (\Quonfig\Exception\DecryptionError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\DecryptionError::class, $e);
             self::assertStringNotContainsString('qf1-priv-', $e->getMessage());
         }
         $this->acknowledgeExpectedWarnings();
@@ -578,9 +578,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getString('qf1.secret.tampered.header');
-            self::fail('expected \\Quonfig\\Exception\\UnableToDecrypt');
-        } catch (\Quonfig\Exception\UnableToDecrypt $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToDecrypt::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\DecryptionError');
+        } catch (\Quonfig\Exception\DecryptionError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\DecryptionError::class, $e);
             self::assertStringNotContainsString('qf1-priv-', $e->getMessage());
         }
         $this->acknowledgeExpectedWarnings();
@@ -593,9 +593,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getString('qf1.secret.keyset.name.invalid');
-            self::fail('expected \\Quonfig\\Exception\\UnableToDecrypt');
-        } catch (\Quonfig\Exception\UnableToDecrypt $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToDecrypt::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\DecryptionError');
+        } catch (\Quonfig\Exception\DecryptionError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\DecryptionError::class, $e);
             self::assertStringNotContainsString('qf1-priv-', $e->getMessage());
         }
         $this->acknowledgeExpectedWarnings();
@@ -608,9 +608,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getString('qf1.secret.trailing.colon');
-            self::fail('expected \\Quonfig\\Exception\\UnableToDecrypt');
-        } catch (\Quonfig\Exception\UnableToDecrypt $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToDecrypt::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\DecryptionError');
+        } catch (\Quonfig\Exception\DecryptionError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\DecryptionError::class, $e);
             self::assertStringNotContainsString('qf1-priv-', $e->getMessage());
         }
         $this->acknowledgeExpectedWarnings();
@@ -623,9 +623,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getString('qf1.secret.low.order.ephemeral');
-            self::fail('expected \\Quonfig\\Exception\\UnableToDecrypt');
-        } catch (\Quonfig\Exception\UnableToDecrypt $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToDecrypt::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\DecryptionError');
+        } catch (\Quonfig\Exception\DecryptionError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\DecryptionError::class, $e);
             self::assertStringNotContainsString('qf1-priv-', $e->getMessage());
         }
         $this->acknowledgeExpectedWarnings();
@@ -638,9 +638,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getDuration('provided.duration.malformed.30s');
-            self::fail('expected \\Quonfig\\Exception\\UnableToCoerce');
-        } catch (\Quonfig\Exception\UnableToCoerce $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToCoerce::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\EnvVarParseError');
+        } catch (\Quonfig\Exception\EnvVarParseError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\EnvVarParseError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -652,9 +652,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getDuration('provided.duration.malformed.PT0.5H');
-            self::fail('expected \\Quonfig\\Exception\\UnableToCoerce');
-        } catch (\Quonfig\Exception\UnableToCoerce $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToCoerce::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\EnvVarParseError');
+        } catch (\Quonfig\Exception\EnvVarParseError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\EnvVarParseError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -666,9 +666,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getDuration('provided.duration.malformed.P1DT');
-            self::fail('expected \\Quonfig\\Exception\\UnableToCoerce');
-        } catch (\Quonfig\Exception\UnableToCoerce $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToCoerce::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\EnvVarParseError');
+        } catch (\Quonfig\Exception\EnvVarParseError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\EnvVarParseError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -680,9 +680,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getDuration('provided.duration.malformed.garbage');
-            self::fail('expected \\Quonfig\\Exception\\UnableToCoerce');
-        } catch (\Quonfig\Exception\UnableToCoerce $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToCoerce::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\EnvVarParseError');
+        } catch (\Quonfig\Exception\EnvVarParseError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\EnvVarParseError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -693,9 +693,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getDuration('test.duration.malformed.30s');
-            self::fail('expected \\Quonfig\\Exception\\UnableToCoerce');
-        } catch (\Quonfig\Exception\UnableToCoerce $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToCoerce::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\EnvVarParseError');
+        } catch (\Quonfig\Exception\EnvVarParseError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\EnvVarParseError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -706,9 +706,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getDuration('test.duration.malformed.PT0.5H');
-            self::fail('expected \\Quonfig\\Exception\\UnableToCoerce');
-        } catch (\Quonfig\Exception\UnableToCoerce $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToCoerce::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\EnvVarParseError');
+        } catch (\Quonfig\Exception\EnvVarParseError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\EnvVarParseError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -719,9 +719,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getDuration('test.duration.malformed.P1DT');
-            self::fail('expected \\Quonfig\\Exception\\UnableToCoerce');
-        } catch (\Quonfig\Exception\UnableToCoerce $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToCoerce::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\EnvVarParseError');
+        } catch (\Quonfig\Exception\EnvVarParseError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\EnvVarParseError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -732,9 +732,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getDuration('test.duration.malformed.garbage');
-            self::fail('expected \\Quonfig\\Exception\\UnableToCoerce');
-        } catch (\Quonfig\Exception\UnableToCoerce $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToCoerce::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\EnvVarParseError');
+        } catch (\Quonfig\Exception\EnvVarParseError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\EnvVarParseError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -745,9 +745,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getDuration('test.duration.malformed.empty');
-            self::fail('expected \\Quonfig\\Exception\\UnableToCoerce');
-        } catch (\Quonfig\Exception\UnableToCoerce $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToCoerce::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\EnvVarParseError');
+        } catch (\Quonfig\Exception\EnvVarParseError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\EnvVarParseError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -758,9 +758,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getString('getter.contract.int');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -771,9 +771,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getString('getter.contract.double');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -784,9 +784,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getString('getter.contract.bool');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -797,9 +797,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getString('getter.contract.string_list');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -810,9 +810,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getString('getter.contract.json');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -823,9 +823,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getString('getter.contract.duration');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -836,9 +836,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getInt('getter.contract.string');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -849,9 +849,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getInt('getter.contract.double');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -862,9 +862,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getInt('getter.contract.bool');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -875,9 +875,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getInt('getter.contract.string_list');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -888,9 +888,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getInt('getter.contract.json');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -901,9 +901,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getInt('getter.contract.duration');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -914,9 +914,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getFloat('getter.contract.string');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -927,9 +927,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getFloat('getter.contract.bool');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -940,9 +940,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getFloat('getter.contract.string_list');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -953,9 +953,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getFloat('getter.contract.json');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -966,9 +966,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getFloat('getter.contract.duration');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -979,9 +979,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getBool('getter.contract.string');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -992,9 +992,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getBool('getter.contract.int');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1005,9 +1005,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getBool('getter.contract.double');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1018,9 +1018,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getBool('getter.contract.string_list');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1031,9 +1031,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getBool('getter.contract.json');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1044,9 +1044,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getBool('getter.contract.duration');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1057,9 +1057,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getStringList('getter.contract.string');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1070,9 +1070,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getStringList('getter.contract.int');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1083,9 +1083,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getStringList('getter.contract.double');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1096,9 +1096,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getStringList('getter.contract.bool');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1109,9 +1109,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getStringList('getter.contract.json');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1122,9 +1122,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getStringList('getter.contract.duration');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1135,9 +1135,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getJson('getter.contract.string');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1148,9 +1148,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getJson('getter.contract.int');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1161,9 +1161,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getJson('getter.contract.double');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1174,9 +1174,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getJson('getter.contract.bool');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1187,9 +1187,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getJson('getter.contract.string_list');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1200,9 +1200,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getJson('getter.contract.duration');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1213,9 +1213,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getDuration('getter.contract.string');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1226,9 +1226,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getDuration('getter.contract.int');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1239,9 +1239,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getDuration('getter.contract.double');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1252,9 +1252,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getDuration('getter.contract.bool');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1265,9 +1265,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getDuration('getter.contract.string_list');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1278,9 +1278,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getDuration('getter.contract.json');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1291,9 +1291,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getBool('getter.contract.string.false');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1304,9 +1304,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getBool('getter.contract.string.true');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1317,9 +1317,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getInt('getter.contract.string.number');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1330,9 +1330,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getFloat('getter.contract.string.number');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1343,9 +1343,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getDuration('getter.contract.string.duration');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1374,9 +1374,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getInt('getter.contract.double.huge');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1387,9 +1387,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getInt('getter.contract.double.unsafe');
-            self::fail('expected \\Quonfig\\Exception\\TypeMismatch');
-        } catch (\Quonfig\Exception\TypeMismatch $e) {
-            self::assertInstanceOf(\Quonfig\Exception\TypeMismatch::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\TypeMismatchError');
+        } catch (\Quonfig\Exception\TypeMismatchError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\TypeMismatchError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1400,9 +1400,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getInt('getter.contract.int.malformed');
-            self::fail('expected \\Quonfig\\Exception\\UnableToCoerce');
-        } catch (\Quonfig\Exception\UnableToCoerce $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToCoerce::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\EnvVarParseError');
+        } catch (\Quonfig\Exception\EnvVarParseError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\EnvVarParseError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1413,9 +1413,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getFloat('getter.contract.double.malformed');
-            self::fail('expected \\Quonfig\\Exception\\UnableToCoerce');
-        } catch (\Quonfig\Exception\UnableToCoerce $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToCoerce::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\EnvVarParseError');
+        } catch (\Quonfig\Exception\EnvVarParseError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\EnvVarParseError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1427,9 +1427,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getInt('getter.contract.provided.int.malformed');
-            self::fail('expected \\Quonfig\\Exception\\UnableToCoerce');
-        } catch (\Quonfig\Exception\UnableToCoerce $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToCoerce::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\EnvVarParseError');
+        } catch (\Quonfig\Exception\EnvVarParseError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\EnvVarParseError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1441,9 +1441,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getFloat('getter.contract.provided.double.malformed');
-            self::fail('expected \\Quonfig\\Exception\\UnableToCoerce');
-        } catch (\Quonfig\Exception\UnableToCoerce $e) {
-            self::assertInstanceOf(\Quonfig\Exception\UnableToCoerce::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\EnvVarParseError');
+        } catch (\Quonfig\Exception\EnvVarParseError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\EnvVarParseError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }
@@ -1454,9 +1454,9 @@ final class GetOrRaiseTest extends IntegrationTestCase
         $client = $this->buildClient(['onNoDefault' => 'error']);
         try {
             $client->getBool('getter.contract.provided.bool.missing');
-            self::fail('expected \\Quonfig\\Exception\\MissingEnvVar');
-        } catch (\Quonfig\Exception\MissingEnvVar $e) {
-            self::assertInstanceOf(\Quonfig\Exception\MissingEnvVar::class, $e);
+            self::fail('expected \\Quonfig\\Exception\\MissingEnvVarError');
+        } catch (\Quonfig\Exception\MissingEnvVarError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\MissingEnvVarError::class, $e);
         }
         $this->acknowledgeExpectedWarnings();
     }

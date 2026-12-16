@@ -21,9 +21,7 @@ final class DeliveryConfig
         public readonly float $hedgeAbort = 6.0,
         /** How old a snapshot gets before a request refreshes it (after the response). */
         public readonly float $ttl = 15.0,
-        /** How long a cold request waits for another process's fetch. */
+        /** How long a cold request waits for another process's fetch (Client::LOCK_WAIT; a test seam). */
         public readonly float $lockWait = 1.0,
-        /** No successful refresh for this long logs a WARN (one per minute). */
-        public readonly float $staleWarnAfter = 600.0,
     ) {}
 }

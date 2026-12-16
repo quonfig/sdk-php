@@ -9,7 +9,7 @@ use Psr\Log\LoggerInterface;
 /**
  * A primary store backed by a second shared one (plan section 1, "No
  * writable store"). When a save to the primary fails (APCu full, disk
- * full, a failed rename, an unusable storePath), the record goes to the
+ * full, a failed rename, an unusable directory), the record goes to the
  * fallback, so the next request on the host still finds it and does not
  * fetch. Load reads both and serves the newer record. The ERROR for the
  * failing primary is logged once per hour per host: when it was logged
@@ -79,7 +79,7 @@ final class FallbackStore implements SnapshotStore
         $this->fallbackHeld = true;
         if ($log) {
             $this->logger->error(\sprintf(
-                '[quonfig] could not write the snapshot store (%s): %s. Using %s instead. Fix the permissions or free space, or set storePath to a writable directory shared by the processes on this host. (Logged at most once an hour.)',
+                '[quonfig] could not write the snapshot store (%s): %s. Using %s instead. Fix the permissions or free space. (Logged at most once an hour.)',
                 $this->primary->describe(),
                 $error,
                 $this->fallback->describe(),

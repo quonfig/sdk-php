@@ -15,7 +15,7 @@ final class DatadirEnvironmentTest extends IntegrationTestCase
     // datadir with environment option gets environment-specific value
     public function testDatadirWithEnvironmentOptionGetsEnvironmentSpecificValue(): void
     {
-        $client = $this->newClient(['dataDir' => $this->dataDir(), 'environment' => 'Production']);
+        $client = $this->newClient(['datadir' => $this->dataDir(), 'environment' => 'Production']);
         self::assertSame('test4', $client->getString('james.test.key'));
     }
 
@@ -23,7 +23,7 @@ final class DatadirEnvironmentTest extends IntegrationTestCase
     public function testDatadirWithQUONFIGENVIRONMENTEnvVarGetsEnvironmentSpecificValue(): void
     {
         $this->setEnv(['QUONFIG_ENVIRONMENT' => 'Production']);
-        $client = $this->newClient(['dataDir' => $this->dataDir()]);
+        $client = $this->newClient(['datadir' => $this->dataDir()]);
         self::assertSame('test4', $client->getString('james.test.key'));
     }
 
@@ -31,14 +31,14 @@ final class DatadirEnvironmentTest extends IntegrationTestCase
     public function testEnvironmentOptionSupersedesQUONFIGENVIRONMENTEnvVar(): void
     {
         $this->setEnv(['QUONFIG_ENVIRONMENT' => 'nonexistent']);
-        $client = $this->newClient(['dataDir' => $this->dataDir(), 'environment' => 'Production']);
+        $client = $this->newClient(['datadir' => $this->dataDir(), 'environment' => 'Production']);
         self::assertSame('test4', $client->getString('james.test.key'));
     }
 
     // config without environment override returns default value
     public function testConfigWithoutEnvironmentOverrideReturnsDefaultValue(): void
     {
-        $client = $this->newClient(['dataDir' => $this->dataDir(), 'environment' => 'Production']);
+        $client = $this->newClient(['datadir' => $this->dataDir(), 'environment' => 'Production']);
         self::assertSame('hello from no env row', $client->getString('config.with.only.default.env.row'));
     }
 
@@ -46,10 +46,10 @@ final class DatadirEnvironmentTest extends IntegrationTestCase
     public function testDatadirWithoutEnvironmentFailsToInit(): void
     {
         try {
-            $this->newClient(['dataDir' => $this->dataDir()]);
-            self::fail('expected \\Quonfig\\Exception\\MissingEnvironment');
-        } catch (\Quonfig\Exception\MissingEnvironment $e) {
-            self::assertInstanceOf(\Quonfig\Exception\MissingEnvironment::class, $e);
+            $this->newClient(['datadir' => $this->dataDir()]);
+            self::fail('expected \\Quonfig\\Exception\\MissingEnvironmentError');
+        } catch (\Quonfig\Exception\MissingEnvironmentError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\MissingEnvironmentError::class, $e);
         }
     }
 
@@ -57,10 +57,10 @@ final class DatadirEnvironmentTest extends IntegrationTestCase
     public function testDatadirWithInvalidEnvironmentFailsToInit(): void
     {
         try {
-            $this->newClient(['dataDir' => $this->dataDir(), 'environment' => 'nonexistent']);
-            self::fail('expected \\Quonfig\\Exception\\InvalidEnvironment');
-        } catch (\Quonfig\Exception\InvalidEnvironment $e) {
-            self::assertInstanceOf(\Quonfig\Exception\InvalidEnvironment::class, $e);
+            $this->newClient(['datadir' => $this->dataDir(), 'environment' => 'nonexistent']);
+            self::fail('expected \\Quonfig\\Exception\\InvalidEnvironmentError');
+        } catch (\Quonfig\Exception\InvalidEnvironmentError $e) {
+            self::assertInstanceOf(\Quonfig\Exception\InvalidEnvironmentError::class, $e);
         }
     }
 }

@@ -7,4 +7,4 @@ namespace Quonfig\Exception;
 /**
  * A stored or ENV_VAR-provided value does not parse as the config's type.
  */
-final class UnableToCoerce extends QuonfigException {}
+final class EnvVarParseError extends QuonfigException {}

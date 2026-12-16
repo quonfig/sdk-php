@@ -100,10 +100,9 @@ final class TelemetryTest extends TestCase
 
     public function testFactoryPicksTheSenderBySapi(): void
     {
-        $make = fn(string $sapi, bool $enabled = true, ?string $key = 'k', bool $summaries = true, string $mode = Telemetry::MODE_EXAMPLES, bool $finish = true): ?Telemetry => TelemetryFactory::create($enabled, $key, 'https://t.example', $summaries, $mode, 'store', $this->logger, $this->clock, $sapi, new FakePoster(), $finish);
+        $make = fn(string $sapi, ?string $key = 'k', bool $summaries = true, string $mode = Telemetry::MODE_EXAMPLES, bool $finish = true): ?Telemetry => TelemetryFactory::create($key, 'https://t.example', $summaries, $mode, 'store', $this->logger, $this->clock, $sapi, new FakePoster(), $finish);
         self::assertInstanceOf(InProcessTelemetry::class, $make('cli'));
         self::assertInstanceOf(InProcessTelemetry::class, $make('phpdbg'));
-        self::assertNull($make('cli', enabled: false));
         self::assertNull($make('cli', key: null), 'no SDK key: nothing to attribute the data to');
         self::assertNull($make('cli', summaries: false, mode: Telemetry::MODE_NONE), 'nothing to collect');
         self::assertNull($make('apache2handler', finish: false), 'mod_php cannot end the response early: off, even with APCu');
@@ -121,7 +120,7 @@ final class TelemetryTest extends TestCase
         // Plan D10: Octane/RoadRunner/FrankenPHP workers get the in-process
         // aggregator. A worker's shutdown runs only when it exits, so the
         // APCu ring's post-response phase never runs per request there.
-        $make = fn(string $sapi, bool $worker): ?Telemetry => TelemetryFactory::create(true, 'k', 'https://t.example', true, Telemetry::MODE_EXAMPLES, 'store', $this->logger, $this->clock, $sapi, new FakePoster(), true, $worker);
+        $make = fn(string $sapi, bool $worker): ?Telemetry => TelemetryFactory::create('k', 'https://t.example', true, Telemetry::MODE_EXAMPLES, 'store', $this->logger, $this->clock, $sapi, new FakePoster(), true, $worker);
         self::assertInstanceOf(InProcessTelemetry::class, $make('frankenphp', true), 'with or without APCu');
         self::assertNotInstanceOf(InProcessTelemetry::class, $make('frankenphp', false) ?? new \stdClass(), 'classic (non-worker) FrankenPHP is per-request, like FPM');
     }

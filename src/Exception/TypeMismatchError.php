@@ -7,4 +7,4 @@ namespace Quonfig\Exception;
 /**
  * A config's value is not of the type the getter reads.
  */
-final class TypeMismatch extends QuonfigException {}
+final class TypeMismatchError extends QuonfigException {}

@@ -6,8 +6,8 @@ namespace Quonfig\Tests\Unit\Internal;
 
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
-use Quonfig\Exception\InitFailed;
-use Quonfig\Exception\InitializationTimeout;
+use Quonfig\Exception\InitializationError;
+use Quonfig\Exception\InitializationTimeoutError;
 use Quonfig\Internal\Delivery\Delivery;
 use Quonfig\Internal\Delivery\DeliveryConfig;
 use Quonfig\Internal\Store\MemoryStore;
@@ -19,7 +19,7 @@ use Quonfig\Tests\Support\FakeTransport;
 
 /**
  * The init loop, refresh cycle, generation guard, negative cache, auth-failed
- * probes and staleness WARN, on a fake clock and a scripted transport
+ * probes, on a fake clock and a scripted transport
  * (plan sections 3 and 6; sdk-go init.go and quonfig.go fetchCycle).
  */
 final class DeliveryTest extends TestCase
@@ -135,9 +135,9 @@ final class DeliveryTest extends TestCase
 
         try {
             $this->delivery($t, ['initTimeout' => 10.0])->obtain();
-            self::fail('expected InitFailed');
-        } catch (InitFailed $e) {
-            self::assertNotInstanceOf(InitializationTimeout::class, $e);
+            self::fail('expected InitializationError');
+        } catch (InitializationError $e) {
+            self::assertNotInstanceOf(InitializationTimeoutError::class, $e);
             self::assertSame('unauthorized', $e->reason);
         }
         self::assertCount(1, $t->calls, 'a rejected key does not wait out initTimeout');
@@ -153,8 +153,8 @@ final class DeliveryTest extends TestCase
 
         try {
             $this->delivery($t, ['initTimeout' => 0.0])->obtain();
-            self::fail('expected InitFailed');
-        } catch (InitFailed $e) {
+            self::fail('expected InitializationError');
+        } catch (InitializationError $e) {
             self::assertSame('unavailable', $e->reason);
             self::assertStringContainsString('primary=primary.example: connection refused', $e->getMessage());
         }
@@ -168,9 +168,9 @@ final class DeliveryTest extends TestCase
 
         try {
             $this->delivery($t, ['initTimeout' => 10.0])->obtain();
-            self::fail('expected InitFailed');
-        } catch (InitFailed $e) {
-            self::assertNotInstanceOf(InitializationTimeout::class, $e);
+            self::fail('expected InitializationError');
+        } catch (InitializationError $e) {
+            self::assertNotInstanceOf(InitializationTimeoutError::class, $e);
             self::assertSame('unavailable', $e->reason);
         }
         // Backoff 0.5, 1, 2, 4 (jitter x1.0 at random 0.5), then the deadline
@@ -188,8 +188,8 @@ final class DeliveryTest extends TestCase
 
         try {
             $this->delivery($t, ['initTimeout' => 10.0])->obtain();
-            self::fail('expected InitializationTimeout');
-        } catch (InitializationTimeout $e) {
+            self::fail('expected InitializationTimeoutError');
+        } catch (InitializationTimeoutError $e) {
             self::assertSame('timeout', $e->reason);
         }
         self::assertSame(1_800_000_000.0 + 10.0, $t->calls[0]['deadline']);
@@ -201,9 +201,9 @@ final class DeliveryTest extends TestCase
 
         try {
             $this->delivery($t, ['initTimeout' => 9.0])->obtain();
-            self::fail('expected InitFailed');
-        } catch (InitFailed $e) {
-            self::assertNotInstanceOf(InitializationTimeout::class, $e);
+            self::fail('expected InitializationError');
+        } catch (InitializationError $e) {
+            self::assertNotInstanceOf(InitializationTimeoutError::class, $e);
             self::assertSame('unavailable', $e->reason, 'not every leg rejected the key, and the primary answered');
         }
     }
@@ -215,8 +215,8 @@ final class DeliveryTest extends TestCase
 
         try {
             $d->obtain();
-            self::fail('expected InitFailed');
-        } catch (InitFailed $e) {
+            self::fail('expected InitializationError');
+        } catch (InitializationError $e) {
             for ($x = $e; $x !== null; $x = $x->getPrevious()) {
                 self::assertStringNotContainsString('qfgsecret', $x->getMessage());
                 self::assertStringNotContainsString('qfguser', $x->getMessage());
@@ -234,7 +234,7 @@ final class DeliveryTest extends TestCase
         $t = new FakeTransport([[['error' => 'connection refused'], ['error' => 'connection refused']]]);
         try {
             $this->delivery($t, ['initTimeout' => 0.0])->obtain();
-        } catch (InitFailed) {
+        } catch (InitializationError) {
         }
         $failure = $this->store->load()?->failure;
         self::assertNotNull($failure);
@@ -245,8 +245,8 @@ final class DeliveryTest extends TestCase
         $this->clock->advance(1.0);
         try {
             $this->delivery($t2, ['initTimeout' => 10.0])->obtain();
-            self::fail('expected InitFailed');
-        } catch (InitFailed $e) {
+            self::fail('expected InitializationError');
+        } catch (InitializationError $e) {
             self::assertSame('unavailable', $e->reason);
         }
         self::assertSame([], $t2->calls, 'the negative cache skips the fetch');
@@ -266,7 +266,7 @@ final class DeliveryTest extends TestCase
         for ($i = 0; $i < 5; ++$i) {
             try {
                 $this->delivery($t, ['initTimeout' => 0.0])->obtain();
-            } catch (InitFailed) {
+            } catch (InitializationError) {
             }
             $f = $this->store->load()?->failure;
             self::assertNotNull($f);
@@ -430,10 +430,11 @@ final class DeliveryTest extends TestCase
 
     // ---- staleness ----
 
-    public function testAStaleSnapshotWarnsOncePerMinute(): void
+    public function testAnOldSnapshotIsServedWithoutAStalenessWarn(): void
     {
+        // No SDK warns on staleness (parity review P5): an old snapshot is
+        // served quietly, and lastSuccessfulRefresh() is the health signal.
         $this->seed(5, 11 * 60.0);
-        $this->store->load();
         $rec = $this->store->load();
         self::assertNotNull($rec);
         $rec->failure = null;
@@ -441,13 +442,9 @@ final class DeliveryTest extends TestCase
         $t = new FakeTransport([[['error' => 'connection refused']]]);
 
         $this->delivery($t)->obtain();
-        $this->delivery($t)->obtain();
-        self::assertCount(1, $this->logs(LogLevel::WARNING));
-        self::assertStringContainsString('stale', $this->logs(LogLevel::WARNING)[0]);
-
         $this->clock->advance(61.0);
         $this->delivery($t)->obtain();
-        self::assertCount(2, $this->logs(LogLevel::WARNING));
+        self::assertSame([], $this->logs(LogLevel::WARNING));
     }
 
     // ---- the refresh lock ----
@@ -460,8 +457,8 @@ final class DeliveryTest extends TestCase
 
         try {
             $this->delivery($t, ['lockWait' => 0.2])->obtain();
-            self::fail('expected InitFailed');
-        } catch (InitializationTimeout $e) {
+            self::fail('expected InitializationError');
+        } catch (InitializationTimeoutError $e) {
             self::assertSame('timeout', $e->reason);
         }
         self::assertSame([], $t->calls);

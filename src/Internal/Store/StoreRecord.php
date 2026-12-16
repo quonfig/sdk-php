@@ -38,9 +38,6 @@ final class StoreRecord
 
     public ?FailureRecord $failure = null;
 
-    /** When the last staleness WARN was logged. */
-    public ?float $staleWarnedAt = null;
-
     /** When the ERROR for a store that cannot be written was last logged (FallbackStore). */
     public ?float $storeErrorLoggedAt = null;
 }

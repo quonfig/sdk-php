@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Quonfig\Internal\Delivery;
 
 use Psr\Log\LoggerInterface;
-use Quonfig\Exception\InitFailed;
-use Quonfig\Exception\InitializationTimeout;
+use Quonfig\Exception\InitializationError;
+use Quonfig\Exception\InitializationTimeoutError;
 use Quonfig\Exception\QuonfigException;
 use Quonfig\Internal\Clock;
 use Quonfig\Internal\Envelope\ConfigEnvelope;
@@ -23,8 +23,8 @@ use Quonfig\Internal\Store\StoreRecord;
  * Init loop (sdk-go init.go): hedged attempts with backoff 0.5s, 1s, 2s, ...
  * (x[0.8, 1.2], capped at 30s) until initTimeout; initTimeout <= 0 is one
  * attempt run to completion; every leg auth-class decides at once
- * (unauthorized); then onInitFailure: fail throws InitFailed (reason
- * unavailable or unauthorized) or InitializationTimeout (the last attempt
+ * (unauthorized); then onInitFailure: fail throws InitializationError (reason
+ * unavailable or unauthorized) or InitializationTimeoutError (the last attempt
  * hung), continue returns no snapshot, wait keeps retrying with no deadline.
  *
  * Shared state (the store record): a failure record whose nextAttemptAt is
@@ -43,7 +43,6 @@ final class Delivery
     private const AUTH_PROBE_MIN = 150.0;
     private const AUTH_PROBE_MAX = 300.0;
     private const WAIT_PROGRESS_EVERY = 30.0;
-    private const STALE_WARN_EVERY = 60.0;
     private const LOCK_POLL = 0.02;
 
     /** @var \Closure(): float uniform in [0, 1) */
@@ -84,14 +83,12 @@ final class Delivery
      *                                   loop fetches from cold (the place for
      *                                   once-per-host startup warnings)
      *
-     * @throws InitFailed under fail (InitializationTimeout for a timeout)
+     * @throws InitializationError under fail (InitializationTimeoutError for a timeout)
      */
     public function obtain(?\Closure $onCold = null): ?StoreRecord
     {
         $record = $this->store->load() ?? new StoreRecord();
         if ($record->envelope !== null) {
-            $this->warnIfStale($record);
-
             return $record;
         }
 
@@ -170,7 +167,7 @@ final class Delivery
     /**
      * @param (\Closure(): void)|null $onCold
      *
-     * @throws InitFailed
+     * @throws InitializationError
      */
     private function coldInit(StoreRecord $record, ?\Closure $onCold): ?StoreRecord
     {
@@ -205,7 +202,7 @@ final class Delivery
         }
     }
 
-    /** @throws InitFailed */
+    /** @throws InitializationError */
     private function remembered(FailureRecord $failure): null
     {
         $this->logger->debug(\sprintf(
@@ -221,7 +218,7 @@ final class Delivery
         throw self::initError($failure->reason, $failure->message . ' (remembered: this host\'s last attempt failed; the next one is due in ' . \sprintf('%.1fs', max(0.0, $failure->nextAttemptAt - $this->clock->now())) . ')');
     }
 
-    /** @throws InitFailed */
+    /** @throws InitializationError */
     private function lockTimedOut(): null
     {
         $msg = \sprintf('quonfig: init failed: initialization timeout: another process on this host is fetching config and none arrived within lockWait (%.1fs)', $this->config->lockWait);
@@ -230,9 +227,9 @@ final class Delivery
 
             return null;
         }
-        $this->logger->error('[quonfig] init FAILED: ' . $msg . '. onInitFailure=fail: throwing InitializationTimeout.');
+        $this->logger->error('[quonfig] init FAILED: ' . $msg . '. onInitFailure=fail: throwing InitializationTimeoutError.');
 
-        throw new InitializationTimeout($msg);
+        throw new InitializationTimeoutError($msg);
     }
 
     /**
@@ -240,7 +237,7 @@ final class Delivery
      *
      * @param (\Closure(): void)|null $onCold
      *
-     * @throws InitFailed
+     * @throws InitializationError
      */
     private function initLoop(?\Closure $onCold): ?StoreRecord
     {
@@ -302,7 +299,7 @@ final class Delivery
             if ($outcome->allAuth(\count($this->urls))) {
                 $rejected = \sprintf('SDK key rejected (%d) by %s. Check the key and environment.', $outcome->authStatus(), $this->legsPhrase());
                 if ($mode === 'fail') {
-                    $this->logger->error("[quonfig] init FAILED: {$rejected} onInitFailure=fail: throwing InitFailed now.");
+                    $this->logger->error("[quonfig] init FAILED: {$rejected} onInitFailure=fail: throwing InitializationError now.");
                     $msg = 'quonfig: init failed: SDK key rejected by every delivery leg. ' . $outcome->legSummary();
                     $this->recordFailure($record, true, 'unauthorized', $msg);
 
@@ -358,7 +355,7 @@ final class Delivery
      *
      * @return 'return'|'wait' return: the loop returns no snapshot (continue)
      *
-     * @throws InitFailed fail
+     * @throws InitializationError fail
      */
     private function onTimeout(StoreRecord $record, ?CycleOutcome $last, float $start): string
     {
@@ -379,7 +376,7 @@ final class Delivery
                 $msg = $hung
                     ? "quonfig: init failed: initialization timeout: no config after {$elapsed}. {$legs}"
                     : "quonfig: init failed: no config after {$elapsed} (delivery unavailable). {$legs}";
-                $this->logger->error("[quonfig] init FAILED: no config after {$elapsed}. {$legs}. onInitFailure=fail: throwing " . ($hung ? 'InitializationTimeout' : 'InitFailed') . '. Options: onInitFailure=wait to keep waiting, onInitFailure=continue to start on code defaults, or raise initTimeout.');
+                $this->logger->error("[quonfig] init FAILED: no config after {$elapsed}. {$legs}. onInitFailure=fail: throwing " . ($hung ? 'InitializationTimeoutError' : 'InitializationError') . '. Options: onInitFailure=wait to keep waiting, onInitFailure=continue to start on code defaults, or raise initTimeout.');
                 $reason = $hung ? 'timeout' : 'unavailable';
                 $this->recordFailure($record, false, $reason, $msg);
 
@@ -441,42 +438,6 @@ final class Delivery
         }
 
         return $record;
-    }
-
-    private function warnIfStale(StoreRecord $record): void
-    {
-        if (!$this->staleWarnDue($record) || !$this->store->tryLock()) {
-            return;
-        }
-        try {
-            $record = $this->store->load() ?? $record;
-            if (!$this->staleWarnDue($record)) {
-                return;
-            }
-            $now = $this->clock->now();
-            $age = $now - (float) ($record->lastSuccessfulRefresh ?? $record->fetchedAt);
-            $record->staleWarnedAt = $now;
-            $this->persist($record);
-            $why = $record->failure === null ? 'no refresh has succeeded since' : 'refreshes are failing: ' . $record->failure->message;
-            $this->logger->warning(\sprintf(
-                '[quonfig] config is stale: last successful refresh %s ago (staleWarnAfter %s); serving it anyway. %s',
-                self::seconds($age),
-                self::seconds($this->config->staleWarnAfter),
-                $why,
-            ));
-        } finally {
-            $this->store->unlock();
-        }
-    }
-
-    private function staleWarnDue(StoreRecord $record): bool
-    {
-        $last = $record->lastSuccessfulRefresh ?? $record->fetchedAt;
-        $now = $this->clock->now();
-
-        return $last !== null
-            && $now - $last >= $this->config->staleWarnAfter
-            && ($record->staleWarnedAt === null || $now - $record->staleWarnedAt >= self::STALE_WARN_EVERY);
     }
 
     // ------------------------------------------------------------------
@@ -625,13 +586,13 @@ final class Delivery
         return \sprintf('%.1fs', $s);
     }
 
-    private static function initError(string $reason, string $message, ?CycleOutcome $outcome = null): InitFailed
+    private static function initError(string $reason, string $message, ?CycleOutcome $outcome = null): InitializationError
     {
         $last = $outcome?->lastError();
         $previous = $last !== null ? new QuonfigException($last) : null;
 
         return $reason === 'timeout'
-            ? new InitializationTimeout($message, $previous)
-            : new InitFailed($message, $reason, $previous);
+            ? new InitializationTimeoutError($message, $previous)
+            : new InitializationError($message, $reason, $previous);
     }
 }

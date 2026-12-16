@@ -9,12 +9,10 @@ namespace Quonfig\Internal\Store;
  * reader never sees a torn write, plus `<id>.lock` taken with
  * flock(LOCK_EX|LOCK_NB).
  *
- * An explicit storePath is shared: files are created group-readable/
- * writable (0664, directory 2775) so processes running as different
- * users can share them through a common group. The per-user temp-dir fallback is
- * private: directory 0700, files 0600, and a directory another user owns
- * or can write is refused, since the snapshot holds config values and
- * anyone who can replace it decides what the app serves.
+ * The directory is private to this user: directory 0700, files 0600, and
+ * a directory another user owns or can write is refused, since the
+ * snapshot holds config values and anyone who can replace it decides what
+ * the app serves.
  *
  * @internal
  */
@@ -26,14 +24,7 @@ final class FileStore implements SnapshotStore
     public function __construct(
         public readonly string $dir,
         public readonly string $id,
-        /** True for the per-user temp dir: 0700/0600 and an ownership check. */
-        public readonly bool $private = false,
     ) {}
-
-    private function umask(): int
-    {
-        return $this->private ? 0o077 : 0o002;
-    }
 
     public function path(): string
     {
@@ -48,18 +39,14 @@ final class FileStore implements SnapshotStore
     public function probe(): ?string
     {
         if (!is_dir($this->dir)) {
-            $old = umask($this->umask());
-            $made = @mkdir($this->dir, $this->private ? 0o700 : 0o2775, true);
+            $old = umask(0o077);
+            $made = @mkdir($this->dir, 0o700, true);
             umask($old);
             if (!$made && !is_dir($this->dir)) {
                 return 'cannot create the directory';
             }
-            if ($made && !$this->private) {
-                // mkdir() drops the setgid bit; new files then inherit the group.
-                @chmod($this->dir, 0o2775);
-            }
         }
-        if ($this->private && ($why = $this->untrusted()) !== null) {
+        if (($why = $this->untrusted()) !== null) {
             return $why;
         }
         if (!is_writable($this->dir)) {
@@ -103,7 +90,7 @@ final class FileStore implements SnapshotStore
     {
         $file = $this->path();
         $tmp = $file . '.' . getmypid() . '.' . bin2hex(random_bytes(4)) . '.tmp';
-        $old = umask($this->umask());
+        $old = umask(0o077);
         $written = @file_put_contents($tmp, Serializer::encode($record));
         umask($old);
         if ($written === false) {
@@ -111,7 +98,7 @@ final class FileStore implements SnapshotStore
 
             throw new \RuntimeException('cannot write ' . $tmp);
         }
-        @chmod($tmp, $this->private ? 0o600 : 0o664);
+        @chmod($tmp, 0o600);
         if (!@rename($tmp, $file)) {
             @unlink($tmp);
 
@@ -125,7 +112,7 @@ final class FileStore implements SnapshotStore
             return true;
         }
         $lockFile = rtrim($this->dir, '/') . '/' . $this->id . '.lock';
-        $old = umask($this->umask());
+        $old = umask(0o077);
         $h = @fopen($lockFile, 'c');
         umask($old);
         if ($h === false) {

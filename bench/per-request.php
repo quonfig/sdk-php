@@ -66,7 +66,7 @@ function run(int $iterations, array $options): array
     for ($i = 0; $i < $iterations; ++$i) {
         $t = hrtime(true);
         $client = new Client($options);
-        $client->featureIsOn('flag.150', $context);
+        $client->isEnabled('flag.150', $context);
         $times[] = (hrtime(true) - $t) / 1e6;
         unset($client);
     }
@@ -76,7 +76,7 @@ function run(int $iterations, array $options): array
     return [$at(0.50), $at(0.95), $at(0.99)];
 }
 
-$base = ['sdkKey' => $sdkKey, 'apiUrls' => $urls, 'logger' => new NullLogger(), 'telemetry' => false, 'snapshotTtl' => 86_400_000];
+$base = ['sdkKey' => $sdkKey, 'apiUrls' => $urls, 'logger' => new NullLogger(), 'collectEvaluationSummaries' => false, 'contextUploadMode' => 'none', 'snapshotTtl' => 86_400_000];
 
 $dir = sys_get_temp_dir() . '/quonfig-bench-' . bin2hex(random_bytes(4));
 $file = new FileStore($dir, $id);
@@ -87,7 +87,9 @@ $size = filesize($file->path());
 printf("PHP %s, %d configs, %d iterations, snapshot %.1f KiB serialized\n", PHP_VERSION, $configs, $iterations, $size / 1024);
 memory_reset_peak_usage();
 $before = memory_get_usage();
-[$p50, $p95, $p99] = run($iterations, $base + ['storePath' => $dir]);
+Stores::useDirForTests($dir);
+[$p50, $p95, $p99] = run($iterations, $base);
+Stores::useDirForTests(null);
 printf("file store:  p50 %.3f ms  p95 %.3f ms  p99 %.3f ms  peak +%.1f MiB\n", $p50, $p95, $p99, (memory_get_peak_usage() - $before) / 1048576);
 
 if (ApcuStore::available()) {

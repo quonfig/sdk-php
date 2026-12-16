@@ -7,7 +7,7 @@ namespace Quonfig\Tests\Unit;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
 use Quonfig\Client;
-use Quonfig\Exception\InitFailed;
+use Quonfig\Exception\InitializationError;
 use Quonfig\Exception\QuonfigException;
 use Quonfig\Internal\Store\FileStore;
 use Quonfig\Internal\Store\Stores;
@@ -17,7 +17,7 @@ use Quonfig\Tests\Support\HttpStub;
 /** Client in delivery (SDK-key) mode, on local `php -S` legs. */
 final class DeliveryClientTest extends TestCase
 {
-    private string $storePath;
+    private string $storeDir;
 
     private CapturingLogger $logger;
 
@@ -29,7 +29,8 @@ final class DeliveryClientTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->storePath = sys_get_temp_dir() . '/quonfig-client-test-' . bin2hex(random_bytes(6));
+        $this->storeDir = sys_get_temp_dir() . '/quonfig-client-test-' . bin2hex(random_bytes(6));
+        Stores::useDirForTests($this->storeDir);
         $this->logger = new CapturingLogger();
         foreach (['QUONFIG_DIR', 'QUONFIG_ENVIRONMENT', 'QUONFIG_BACKEND_SDK_KEY', 'QUONFIG_DOMAIN'] as $name) {
             $this->savedEnv[$name] = getenv($name);
@@ -39,18 +40,19 @@ final class DeliveryClientTest extends TestCase
 
     protected function tearDown(): void
     {
+        Stores::useDirForTests(null);
         foreach ($this->stubs as $s) {
             $s->stop();
         }
         foreach ($this->savedEnv as $name => $value) {
             putenv($value === false ? $name : "{$name}={$value}");
         }
-        foreach (glob($this->storePath . '/{,.}*', GLOB_BRACE) ?: [] as $f) {
+        foreach (glob($this->storeDir . '/{,.}*', GLOB_BRACE) ?: [] as $f) {
             if (is_file($f)) {
                 unlink($f);
             }
         }
-        @rmdir($this->storePath);
+        @rmdir($this->storeDir);
     }
 
     public static function envelope(int $generation, string $value): string
@@ -76,7 +78,7 @@ final class DeliveryClientTest extends TestCase
     /** @param array<string, mixed> $options */
     private function client(array $options): Client
     {
-        return new Client($options + ['sdkKey' => 'test-key', 'storePath' => $this->storePath, 'logger' => $this->logger, 'telemetry' => false]);
+        return new Client($options + ['sdkKey' => 'test-key', 'logger' => $this->logger, 'collectEvaluationSummaries' => false, 'contextUploadMode' => 'none']);
     }
 
     /** @return list<string> */
@@ -96,7 +98,7 @@ final class DeliveryClientTest extends TestCase
         $client = $this->client(['apiUrls' => [$p->url(), $s->url()]]);
 
         self::assertSame('hello', $client->getString('greeting'));
-        self::assertTrue($client->ready());
+        self::assertTrue($client->isReady());
         self::assertSame(3, $client->heldGeneration());
         self::assertSame('primary', $client->resolvedFrom());
         self::assertSame(1, $client->configInstallCount());
@@ -117,7 +119,7 @@ final class DeliveryClientTest extends TestCase
             self::markTestSkipped('ext-apcu with apc.enable_cli=1 is not loaded (CI loads it)');
         }
         $p = $this->stub([['status' => 200, 'body' => self::envelope(3, 'hello')]]);
-        $options = ['sdkKey' => 'apcu-key-' . bin2hex(random_bytes(4)), 'apiUrls' => [$p->url(), $p->url()], 'logger' => $this->logger, 'telemetry' => false];
+        $options = ['sdkKey' => 'apcu-key-' . bin2hex(random_bytes(4)), 'apiUrls' => [$p->url(), $p->url()], 'logger' => $this->logger, 'collectEvaluationSummaries' => false, 'contextUploadMode' => 'none'];
 
         self::assertSame('hello', (new Client($options))->getString('greeting'));
         self::assertSame('hello', (new Client($options))->getString('greeting'));
@@ -165,8 +167,8 @@ final class DeliveryClientTest extends TestCase
         putenv('QUONFIG_DOMAIN=quonfig.invalid');
         try {
             $this->client(['initTimeout' => 0]);
-            self::fail('expected InitFailed');
-        } catch (InitFailed $e) {
+            self::fail('expected InitializationError');
+        } catch (InitializationError $e) {
             self::assertStringContainsString('primary=primary.quonfig.invalid', $e->getMessage());
             self::assertStringContainsString('secondary=secondary.quonfig.invalid', $e->getMessage());
         }
@@ -176,7 +178,7 @@ final class DeliveryClientTest extends TestCase
     {
         $client = $this->client(['apiUrls' => ['http://127.0.0.1:1', 'http://127.0.0.1:2'], 'initTimeout' => 0, 'onInitFailure' => 'continue']);
 
-        self::assertFalse($client->ready());
+        self::assertFalse($client->isReady());
         self::assertSame('initializing', $client->connectionState());
         self::assertSame('', $client->resolvedFrom());
         self::assertNull($client->lastSuccessfulRefresh());
@@ -208,16 +210,16 @@ final class DeliveryClientTest extends TestCase
         // A child PHP process stands in for one request: snapshotTtl 0 makes
         // its snapshot stale at once, so it refreshes at shutdown.
         $script = \sprintf(
-            'require %s; $c = new Quonfig\Client(["sdkKey" => "test-key", "apiUrls" => %s, "storePath" => %s, "snapshotTtl" => 0, "telemetry" => false]); echo $c->getString("greeting");',
+            'require %s; Quonfig\Internal\Store\Stores::useDirForTests(%s); $c = new Quonfig\Client(["sdkKey" => "test-key", "apiUrls" => %s, "snapshotTtl" => 0, "collectEvaluationSummaries" => false, "contextUploadMode" => "none"]); echo $c->getString("greeting");',
             var_export(\dirname(__DIR__, 2) . '/vendor/autoload.php', true),
+            var_export($this->storeDir, true),
             var_export($urls, true),
-            var_export($this->storePath, true),
         );
         $out = shell_exec(escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($script) . ' 2>&1');
 
         self::assertSame('hello', $out, 'the request was served before the refresh');
         self::assertCount(2, $p->requests(), 'the second fetch ran at shutdown');
-        $record = (new FileStore($this->storePath, Stores::id('test-key', $urls)))->load();
+        $record = (new FileStore($this->storeDir, Stores::id('test-key', $urls)))->load();
         self::assertSame(4, $record?->generation);
     }
 
@@ -227,8 +229,8 @@ final class DeliveryClientTest extends TestCase
         $urls = [$p->url(), $p->url()];
         $key = 'unwritable-' . bin2hex(random_bytes(4));
         $id = Stores::id($key, $urls);
-        mkdir($this->storePath, 0o700, true);
-        mkdir($this->storePath . '/' . $id . '.snapshot'); // the rename into place fails
+        mkdir($this->storeDir, 0o700, true);
+        mkdir($this->storeDir . '/' . $id . '.snapshot'); // the rename into place fails
 
         try {
             for ($i = 0; $i < 3; ++$i) {
@@ -240,7 +242,7 @@ final class DeliveryClientTest extends TestCase
             self::assertCount(1, $errors);
             self::assertStringContainsString('could not write the snapshot store', $errors[0]['message']);
         } finally {
-            rmdir($this->storePath . '/' . $id . '.snapshot');
+            rmdir($this->storeDir . '/' . $id . '.snapshot');
             $fallback = Stores::tempFileStore(sys_get_temp_dir(), $id);
             @unlink($fallback->path());
             @unlink($fallback->dir . '/' . $id . '.lock');
@@ -297,14 +299,15 @@ final class DeliveryClientTest extends TestCase
                 session_set_save_handler(new H(), false);
                 ini_set('session.use_cookies', '0');
                 session_start();
-                $c = new Quonfig\Client(["sdkKey" => "test-key", "apiUrls" => %s, "storePath" => %s, "snapshotTtl" => 0, "telemetry" => false, "logger" => new L()]);
+                Quonfig\Internal\Store\Stores::useDirForTests(%s);
+                $c = new Quonfig\Client(["sdkKey" => "test-key", "apiUrls" => %s, "snapshotTtl" => 0, "collectEvaluationSummaries" => false, "contextUploadMode" => "none", "logger" => new L()]);
                 echo $c->getString("greeting");
                 PHP,
             var_export(\dirname(__DIR__, 2) . '/vendor/autoload.php', true),
+            var_export($this->storeDir, true),
             var_export($urls, true),
-            var_export($this->storePath, true),
         );
-        $file = $this->storePath . '-child.php';
+        $file = $this->storeDir . '-child.php';
         file_put_contents($file, "<?php\n" . $script);
         try {
             $out = (string) shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($file) . ' 2>&1');

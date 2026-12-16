@@ -5,10 +5,11 @@ declare(strict_types=1);
 namespace Quonfig;
 
 use Psr\Log\LoggerInterface;
-use Quonfig\Exception\InitFailed;
-use Quonfig\Exception\InitializationTimeout;
-use Quonfig\Exception\InvalidEnvironment;
-use Quonfig\Exception\MissingEnvironment;
+use Quonfig\Exception\InitializationError;
+use Quonfig\Exception\InitializationTimeoutError;
+use Quonfig\Exception\InvalidEnvironmentError;
+use Quonfig\Exception\InvalidSdkKeyError;
+use Quonfig\Exception\MissingEnvironmentError;
 use Quonfig\Exception\QuonfigException;
 use Quonfig\Internal\AfterResponse;
 use Quonfig\Internal\Datadir\CompiledDatadir;
@@ -28,23 +29,23 @@ use Quonfig\Internal\Telemetry\TelemetryFactory;
  * The Quonfig client.
  *
  *     $quonfig = new Quonfig\Client(['sdkKey' => getenv('QUONFIG_BACKEND_SDK_KEY')]);
- *     if ($quonfig->featureIsOn('new-checkout', ['user' => ['key' => $userId]])) { ... }
+ *     if ($quonfig->isEnabled('new-checkout', ['user' => ['key' => $userId]])) { ... }
  *
  * Two modes:
  *
  * Delivery mode (an SDK key). The snapshot is shared by every process on
- * the host through a store (APCu, else a file under sys_get_temp_dir(), or
- * the storePath directory). A request reads it and never waits on the
+ * the host through a store (APCu, else a private file under
+ * sys_get_temp_dir()). A request reads it and never waits on the
  * network; when it is older than snapshotTtl, one process refreshes it
  * after the response. On a host with no snapshot yet (a deploy, an FPM
  * reload, a new container) the constructor is the init call: it fetches
  * config, retrying until initTimeout, then applies onInitFailure. Under
- * "fail", the default, it throws InitFailed (InitializationTimeout when the
+ * "fail", the default, it throws InitializationError (InitializationTimeoutError when the
  * delivery legs hung), so the request errors rather than run on in-code
  * defaults. A host that has a snapshot keeps serving it through any later
  * outage.
  *
- * Datadir mode (dataDir, or QUONFIG_DIR): evaluates a workspace directory
+ * Datadir mode (datadir, or QUONFIG_DIR): evaluates a workspace directory
  * (`qfg pull --dir`) in process, with no network.
  *
  * Options:
@@ -52,16 +53,17 @@ use Quonfig\Internal\Telemetry\TelemetryFactory;
  *   - apiUrls: delivery base URLs, primary first. Default
  *     https://primary.<domain> and https://secondary.<domain>, where the
  *     domain is QUONFIG_DOMAIN or quonfig.com. One URL turns failover off.
- *   - telemetry (bool, default true): report evaluation counts and
- *     context shapes and examples to Quonfig, as every SDK does. Needs an
- *     SDK key (in datadir mode too: sdkKey or QUONFIG_BACKEND_SDK_KEY).
- *     From the CLI (scripts, queue workers) a window is sent every 60s and
- *     at shutdown; under PHP-FPM, requests merge into one APCu window that
- *     is sent once a minute after a response (off without APCu).
+ *   - collectEvaluationSummaries (bool, default true): report evaluation
+ *     counts to Quonfig.
+ *   - contextUploadMode: "periodic_example" (default: context shapes and
+ *     example contexts), "shapes_only", or "none". With "none" and
+ *     collectEvaluationSummaries false, no telemetry is sent. Telemetry
+ *     needs an SDK key (in datadir mode too: sdkKey or
+ *     QUONFIG_BACKEND_SDK_KEY). From the CLI (scripts, queue workers) a
+ *     window is sent every 60s and at shutdown; under PHP-FPM, requests
+ *     merge into one APCu window that is sent once a minute after a
+ *     response (off without APCu).
  *   - telemetryUrl: default https://telemetry.<domain>.
- *   - collectEvaluationSummaries (bool, default true): evaluation counts.
- *   - contextUploadMode: "periodic_example" (default: shapes and example
- *     contexts), "shapes_only", or "none".
  *   - initTimeout (ms, default 10000): how long a cold constructor retries.
  *     0 or less = exactly one attempt, run to completion.
  *   - onInitFailure: "fail" (default), "continue" (getters return your
@@ -69,20 +71,15 @@ use Quonfig\Internal\Telemetry\TelemetryFactory;
  *     arrives; only PHP's own request time limit ends it). "raise" and
  *     "return" are deprecated spellings of fail and continue.
  *   - snapshotTtl (ms, default 15000): snapshot age that triggers a
- *     refresh after the response.
- *   - storePath: a directory for the shared snapshot file, instead of APCu
- *     or the temp directory.
- *   - lockWait (ms, default 1000): how long a cold request waits for
- *     another process's fetch before applying onInitFailure.
- *   - staleWarnAfter (ms, default 600000): no successful refresh for this
- *     long logs a WARN, once a minute.
- *   - dataDir (env QUONFIG_DIR), environment (env QUONFIG_ENVIRONMENT):
+ *     refresh after the response (the automatic form of sdk-node's
+ *     updateIfStalerThan). Wire health checks to lastSuccessfulRefresh().
+ *   - datadir (env QUONFIG_DIR), environment (env QUONFIG_ENVIRONMENT):
  *     datadir mode. The environment is required there and ignored, with a
  *     WARN, in delivery mode, where the SDK key decides it.
  *   - globalContext: a context applied to every evaluation.
  *   - onNoDefault: "error" (default), "warn" or "ignore"; see Getters.
  *   - logger: a PSR-3 logger. Default: error_log() for WARNING and above.
- *   - loggerKey: the log level config shouldLogPath() reads, such as
+ *   - loggerKey: the log level config shouldLog(loggerPath: ...) reads, such as
  *     "log-level.my-app".
  */
 final class Client
@@ -90,9 +87,8 @@ final class Client
     use Getters;
 
     private const OPTIONS = [
-        'sdkKey', 'apiUrls', 'telemetryUrl', 'dataDir', 'environment', 'globalContext', 'logger', 'loggerKey',
-        'onNoDefault', 'telemetry', 'initTimeout', 'onInitFailure', 'snapshotTtl', 'storePath', 'lockWait', 'staleWarnAfter',
-        'collectEvaluationSummaries', 'contextUploadMode',
+        'sdkKey', 'apiUrls', 'telemetryUrl', 'datadir', 'environment', 'globalContext', 'logger', 'loggerKey',
+        'onNoDefault', 'initTimeout', 'onInitFailure', 'snapshotTtl', 'collectEvaluationSummaries', 'contextUploadMode',
     ];
 
     private const CONTEXT_UPLOAD_MODES = [Telemetry::MODE_NONE, Telemetry::MODE_SHAPES, Telemetry::MODE_EXAMPLES];
@@ -104,6 +100,12 @@ final class Client
     private const HEDGE_DELAY = 2.0;
 
     private const HEDGE_ABORT = 6.0;
+
+    /**
+     * How long (s) a request on a cold host waits for another process's
+     * fetch before applying onInitFailure. Internal, as in every SDK.
+     */
+    private const LOCK_WAIT = 1.0;
 
 
     private Engine $engine;
@@ -132,11 +134,12 @@ final class Client
     /**
      * @param array<string, mixed> $options
      *
-     * @throws InitFailed               delivery mode on a cold host, onInitFailure fail (the default)
-     * @throws InitializationTimeout    the same, when the delivery legs hung until initTimeout
-     * @throws MissingEnvironment       datadir mode with no environment
-     * @throws InvalidEnvironment       an environment the workspace does not declare
-     * @throws QuonfigException         no sdkKey and no dataDir, or a workspace with no loadable config
+     * @throws InitializationError        delivery mode on a cold host, onInitFailure fail (the default)
+     * @throws InitializationTimeoutError the same, when the delivery legs hung until initTimeout
+     * @throws MissingEnvironmentError    datadir mode with no environment
+     * @throws InvalidEnvironmentError    an environment the workspace does not declare
+     * @throws InvalidSdkKeyError         no sdkKey and no datadir
+     * @throws QuonfigException           a workspace with no loadable config
      * @throws \InvalidArgumentException an unknown or mistyped option
      */
     public function __construct(array $options = [])
@@ -166,9 +169,6 @@ final class Client
             throw new \InvalidArgumentException('loggerKey must be a non-empty string, such as "log-level.my-app"');
         }
         $this->loggerKey = $loggerKey;
-        if (isset($options['telemetry']) && !\is_bool($options['telemetry'])) {
-            throw new \InvalidArgumentException('telemetry must be a bool');
-        }
         if (isset($options['telemetryUrl']) && !\is_string($options['telemetryUrl'])) {
             throw new \InvalidArgumentException('telemetryUrl must be a string');
         }
@@ -184,10 +184,8 @@ final class Client
         $domain = \is_string($domain) && $domain !== '' ? $domain : self::DEFAULT_DOMAIN;
         $telemetryUrl = self::stringOrEmpty($options['telemetryUrl'] ?? null);
         $telemetryUrl = $telemetryUrl !== '' ? $telemetryUrl : "https://telemetry.{$domain}";
-        $telemetryOn = ($options['telemetry'] ?? true) === true;
         $collectSummaries = ($options['collectEvaluationSummaries'] ?? true) === true;
         $makeTelemetry = static fn(?string $sdkKey, string $storeId): ?Telemetry => TelemetryFactory::create(
-            $telemetryOn,
             $sdkKey,
             $telemetryUrl,
             $collectSummaries,
@@ -202,23 +200,17 @@ final class Client
         }
         $initTimeout = self::msOption($options, 'initTimeout', 10_000, true);
         $ttl = self::msOption($options, 'snapshotTtl', 15_000);
-        $lockWait = self::msOption($options, 'lockWait', 1_000);
-        $staleWarnAfter = self::msOption($options, 'staleWarnAfter', 600_000);
-        $storePath = $options['storePath'] ?? null;
-        if ($storePath !== null && (!\is_string($storePath) || $storePath === '')) {
-            throw new \InvalidArgumentException('storePath must be a non-empty string (a directory)');
-        }
         $apiUrls = $options['apiUrls'] ?? null;
         if ($apiUrls !== null && (!\is_array($apiUrls) || $apiUrls === [] || !array_is_list($apiUrls) || array_filter($apiUrls, static fn(mixed $u): bool => !\is_string($u) || $u === '') !== [])) {
             throw new \InvalidArgumentException('apiUrls must be a non-empty list of URLs, primary first');
         }
 
-        $dataDir = self::stringOption($options, 'dataDir', 'QUONFIG_DIR');
+        $datadir = self::stringOption($options, 'datadir', 'QUONFIG_DIR');
         $environment = self::stringOption($options, 'environment', 'QUONFIG_ENVIRONMENT');
-        if ($dataDir !== null) {
+        if ($datadir !== null) {
             $sdkKey = self::stringOption($options, 'sdkKey', 'QUONFIG_BACKEND_SDK_KEY');
-            $this->telemetry = $makeTelemetry($sdkKey, substr(hash('sha256', ($sdkKey ?? '') . "\n" . $dataDir), 0, 12));
-            $this->adopt(CompiledDatadir::load($dataDir, $environment, $logger));
+            $this->telemetry = $makeTelemetry($sdkKey, substr(hash('sha256', ($sdkKey ?? '') . "\n" . $datadir), 0, 12));
+            $this->adopt(CompiledDatadir::load($datadir, $environment, $logger));
             $this->loadedAt = microtime(true);
 
             return;
@@ -226,7 +218,7 @@ final class Client
 
         $sdkKey = self::stringOption($options, 'sdkKey', 'QUONFIG_BACKEND_SDK_KEY');
         if ($sdkKey === null) {
-            throw new QuonfigException('no sdkKey or dataDir: set the sdkKey option (or QUONFIG_BACKEND_SDK_KEY) to fetch config from Quonfig, or dataDir (or QUONFIG_DIR) to evaluate a workspace directory');
+            throw new InvalidSdkKeyError('no SDK key: set the sdkKey option (or QUONFIG_BACKEND_SDK_KEY) to fetch config from Quonfig, or the datadir option (or QUONFIG_DIR) to evaluate a workspace directory');
         }
 
         // Configuration warnings. Other SDKs log these once per process at
@@ -253,7 +245,7 @@ final class Client
         $this->ttl = $ttl / 1000;
         $storeId = Stores::id($sdkKey, $apiUrls);
         $this->telemetry = $telemetry = $makeTelemetry($sdkKey, $storeId);
-        $store = Stores::select($storePath, $storeId, $logger, (int) ceil(2 * self::HEDGE_ABORT + 3));
+        $store = Stores::select($storeId, $logger, (int) ceil(2 * self::HEDGE_ABORT + 3));
         $this->delivery = $delivery = new Delivery(
             new CurlTransport($sdkKey, $logger),
             $store,
@@ -265,8 +257,7 @@ final class Client
                 hedgeDelay: self::HEDGE_DELAY,
                 hedgeAbort: self::HEDGE_ABORT,
                 ttl: $this->ttl,
-                lockWait: $lockWait / 1000,
-                staleWarnAfter: $staleWarnAfter / 1000,
+                lockWait: self::LOCK_WAIT,
             ),
             new SystemClock(),
             null,
@@ -290,7 +281,7 @@ final class Client
      * Whether the client holds config. False only in delivery mode under
      * onInitFailure "continue" before any config arrived.
      */
-    public function ready(): bool
+    public function isReady(): bool
     {
         return $this->engine->ready;
     }
@@ -451,15 +442,15 @@ final class Client
     }
 
     /**
-     * A duration option in ms: a number >= 0 ($allowNegative: any number).
+     * A duration option in integer ms, >= 0 ($allowNegative: any integer).
      *
      * @param array<string, mixed> $options
      */
     private static function msOption(array $options, string $name, int $default, bool $allowNegative = false): float
     {
         $value = $options[$name] ?? $default;
-        if (!\is_int($value) && !\is_float($value)) {
-            throw new \InvalidArgumentException("{$name} must be a number of milliseconds");
+        if (!\is_int($value)) {
+            throw new \InvalidArgumentException("{$name} must be an integer number of milliseconds");
         }
         if (!$allowNegative && $value < 0) {
             throw new \InvalidArgumentException("{$name} must be >= 0 (milliseconds)");

@@ -6,11 +6,11 @@ namespace Quonfig\Internal;
 
 use Psr\Log\LoggerInterface;
 use Quonfig\EvaluationDetails;
-use Quonfig\Exception\MissingDefault;
-use Quonfig\Exception\MissingEnvVar;
+use Quonfig\Exception\DecryptionError;
+use Quonfig\Exception\EnvVarParseError;
+use Quonfig\Exception\MissingDefaultError;
+use Quonfig\Exception\MissingEnvVarError;
 use Quonfig\Exception\QuonfigException;
-use Quonfig\Exception\UnableToCoerce;
-use Quonfig\Exception\UnableToDecrypt;
 use Quonfig\Internal\Envelope\ConfigEnvelope;
 use Quonfig\Internal\Envelope\ConfigType;
 use Quonfig\Internal\Envelope\Value;
@@ -29,7 +29,7 @@ use Quonfig\Internal\Telemetry\Telemetry;
  * "No value" is a missing key, a flag with no matching rule, a value of
  * another type, a malformed stored or ENV_VAR value, an unset ENV_VAR or a
  * decryption failure. It returns the caller's default when one is passed.
- * Without one, onNoDefault decides: "error" throws (MissingDefault for a
+ * Without one, onNoDefault decides: "error" throws (MissingDefaultError for a
  * missing key, else the failure's own class), "warn" and "ignore" return
  * null. Every failure but a missing key logs one WARN per key; it names the
  * key, never the value.
@@ -49,7 +49,7 @@ final class Engine
     private array $hashWarned = [];
 
     /**
-     * The named context shouldLogPath() puts the logger path in, as
+     * The named context shouldLog(loggerPath: ...) puts the logger path in, as
      * {key: <path>}. api-telemetry's example-context capture depends on this
      * name (sdk-go logger.go QuonfigSDKLoggingContextName); never rename it.
      */
@@ -108,7 +108,7 @@ final class Engine
             }
 
             return Resolver::convert($key, $value, $want);
-        } catch (MissingDefault $e) {
+        } catch (MissingDefaultError $e) {
             throw $e;
         } catch (\Throwable $e) {
             // A Quonfig read failure, or anything unexpected (a bad per-call
@@ -129,12 +129,12 @@ final class Engine
     }
 
     /**
-     * featureIsOn: a bool flag's value. Never throws; anything else is
+     * isEnabled: a bool flag's value. Never throws; anything else is
      * false (and logs once per key, except a missing key under "ignore").
      *
      * @param array<mixed>|null $context
      */
-    public function featureIsOn(string $key, ContextSet $bound, ?array $context): bool
+    public function isEnabled(string $key, ContextSet $bound, ?array $context): bool
     {
         try {
             $value = $this->resolveForRead($key, $this->contextFor($bound, $context));
@@ -182,7 +182,7 @@ final class Engine
             // The stored form: a malformed stored number is reported as
             // stored, as in sdk-node and sdk-go (only typed reads check it).
             $value = $this->resolveRecorded($match, $config);
-        } catch (UnableToCoerce $e) {
+        } catch (EnvVarParseError $e) {
             return new EvaluationDetails(null, 'ERROR', 'PARSE_ERROR', $e->getMessage());
         } catch (\Throwable $e) {
             return new EvaluationDetails(null, 'ERROR', 'GENERAL', $e->getMessage());
@@ -233,7 +233,7 @@ final class Engine
     public function shouldLogPath(string $loggerPath, string $desiredLevel, ContextSet $bound, ?array $context): bool
     {
         if ($this->loggerKey === null) {
-            throw new \LogicException('shouldLogPath() needs the loggerKey client option (e.g. "log-level.my-app"); set it, or call shouldLog($configKey, ...) directly');
+            throw new \LogicException('shouldLog(loggerPath: ...) needs the loggerKey client option (e.g. "log-level.my-app"); set it, or call shouldLog(configKey: ...) directly');
         }
         $context ??= [];
         $context[self::SDK_LOGGING_CONTEXT] = ['key' => $loggerPath];
@@ -264,15 +264,15 @@ final class Engine
      * The resolved value of $key, or null for a missing key or no match.
      *
      * The one evaluation point shared by read() (every typed getter),
-     * featureIsOn() and shouldLog()/shouldLogPath(). Telemetry hooks here,
+     * isEnabled() and shouldLog(). Telemetry hooks here,
      * not in read(), so log-level checks and their quonfig-sdk-logging
      * context are reported too (sdk-go ShouldLog reads through
      * GetStringValue): the context before evaluation, the evaluation once
      * it matched (sdk-go quonfig.go lookup).
      *
-     * @throws MissingEnvVar
-     * @throws UnableToCoerce
-     * @throws UnableToDecrypt
+     * @throws MissingEnvVarError
+     * @throws EnvVarParseError
+     * @throws DecryptionError
      */
     private function resolveForRead(string $key, ContextSet $context): ?Value
     {
@@ -293,9 +293,9 @@ final class Engine
      * Resolve a match and count the evaluation, also when resolving fails
      * (as sdk-go does: the counter then reports the stored value).
      *
-     * @throws MissingEnvVar
-     * @throws UnableToCoerce
-     * @throws UnableToDecrypt
+     * @throws MissingEnvVarError
+     * @throws EnvVarParseError
+     * @throws DecryptionError
      */
     private function resolveRecorded(EvalMatch $match, Envelope\Config $config): Value
     {
@@ -330,9 +330,9 @@ final class Engine
         return $match;
     }
 
-    private static function malformed(string $key, Value $value): UnableToCoerce
+    private static function malformed(string $key, Value $value): EnvVarParseError
     {
-        return new UnableToCoerce(\sprintf('config "%s" has a malformed %s value', $key, $value->typeName));
+        return new EnvVarParseError(\sprintf('config "%s" has a malformed %s value', $key, $value->typeName));
     }
 
     /** A missing key or no match: the default, else the onNoDefault policy. */
@@ -343,7 +343,7 @@ final class Engine
         }
 
         return match ($this->onNoDefault) {
-            'error' => throw new MissingDefault("No value found for key \"{$key}\" and no default was passed"),
+            'error' => throw new MissingDefaultError("No value found for key \"{$key}\" and no default was passed"),
             'warn' => $this->warnNoValue($key),
             default => null,
         };
