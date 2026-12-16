@@ -18,8 +18,8 @@ use Quonfig\Internal\NoDefault;
  * or ENV_VAR value, an unset ENV_VAR or a decryption failure. "No value"
  * returns $default when one is passed (null counts). Without one, the
  * client's onNoDefault option decides: "error" (the default) throws
- * Exception\MissingDefault for a missing key and the failure's own class
- * otherwise (TypeMismatch, UnableToCoerce, MissingEnvVar, UnableToDecrypt);
+ * Exception\MissingDefaultError for a missing key and the failure's own class
+ * otherwise (TypeMismatchError, EnvVarParseError, MissingEnvVarError, DecryptionError);
  * "warn" and "ignore" return null.
  *
  * $context is a per-call context, e.g. ['user' => ['key' => 'u1']]. It is
@@ -102,13 +102,14 @@ trait Getters
 
     /**
      * Whether a bool flag is on. Never throws: a missing key, no matching
-     * rule, a non-bool value or any resolution error is false.
+     * rule, a non-bool value or any resolution error is false, with one WARN
+     * per key (none for a missing key under onNoDefault "ignore").
      *
      * @param array<string, array<string, mixed>>|null $context
      */
-    public function featureIsOn(string $key, ?array $context = null): bool
+    public function isEnabled(string $key, ?array $context = null): bool
     {
-        return $this->engine()->featureIsOn($key, $this->boundContext(), $context);
+        return $this->engine()->isEnabled($key, $this->boundContext(), $context);
     }
 
     /**
@@ -124,31 +125,40 @@ trait Getters
 
     /**
      * Whether a message at $desiredLevel (TRACE, DEBUG, INFO, WARN, ERROR or
-     * FATAL, any case) should be logged under the log level config
-     * $configKey, the full stored key such as "log-level.my-app". True when
-     * the config is missing or is not a level, so logging stays on. Never
-     * throws.
+     * FATAL, any case) should be logged. Pass exactly one of:
+     *
+     *   - configKey: a log level config's full key, such as "log-level.my-app";
+     *   - loggerPath: a logger name, such as "MyApp::Auth" or a class name,
+     *     read against the config named by the loggerKey client option. The
+     *     path, passed through verbatim, is the key of the
+     *     "quonfig-sdk-logging" context, so one log level config can target
+     *     loggers with its rules.
+     *
+     *     $quonfig->shouldLog(configKey: 'log-level.my-app', desiredLevel: 'debug');
+     *     $quonfig->shouldLog(loggerPath: 'MyApp::Auth', desiredLevel: 'debug');
+     *
+     * True when the config is missing or is not a level, so logging stays
+     * on. Never throws on a lookup; misuse (both or neither of configKey and
+     * loggerPath, no desiredLevel, loggerPath without loggerKey) throws.
      *
      * @param array<string, array<string, mixed>>|null $context
+     *
+     * @throws \InvalidArgumentException both or neither of configKey and loggerPath, or no desiredLevel
+     * @throws \LogicException           loggerPath on a client with no loggerKey option
      */
-    public function shouldLog(string $configKey, string $desiredLevel, ?array $context = null): bool
+    public function shouldLog(?string $configKey = null, ?string $desiredLevel = null, ?array $context = null, ?string $loggerPath = null): bool
     {
-        return $this->engine()->shouldLog($configKey, $desiredLevel, $this->boundContext(), $context);
-    }
+        if ($desiredLevel === null) {
+            throw new \InvalidArgumentException('shouldLog() needs desiredLevel, such as shouldLog(configKey: "log-level.my-app", desiredLevel: "debug")');
+        }
+        if (($configKey === null) === ($loggerPath === null)) {
+            throw new \InvalidArgumentException('shouldLog() takes exactly one of configKey or loggerPath');
+        }
+        if ($loggerPath !== null) {
+            return $this->engine()->shouldLogPath($loggerPath, $desiredLevel, $this->boundContext(), $context);
+        }
 
-    /**
-     * shouldLog() for a logger path, such as "MyApp::Auth" or a class name,
-     * on the config named by the loggerKey client option. The path, passed
-     * through verbatim, is the key of the "quonfig-sdk-logging" context, so
-     * one log level config can target loggers with its rules.
-     *
-     * @param array<string, array<string, mixed>>|null $context
-     *
-     * @throws \LogicException when the client has no loggerKey option
-     */
-    public function shouldLogPath(string $loggerPath, string $desiredLevel, ?array $context = null): bool
-    {
-        return $this->engine()->shouldLogPath($loggerPath, $desiredLevel, $this->boundContext(), $context);
+        return $this->engine()->shouldLog((string) $configKey, $desiredLevel, $this->boundContext(), $context);
     }
 
     /**

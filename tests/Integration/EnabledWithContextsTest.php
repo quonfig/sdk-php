@@ -17,8 +17,8 @@ final class EnabledWithContextsTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['' => ['domain' => 'prefab.cloud'], 'user' => ['key' => 'michael']]);
-        $actual = $scope->featureIsOn('feature-flag.in-seg.segment-and');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.in-seg.segment-and\')');
+        $actual = $scope->isEnabled('feature-flag.in-seg.segment-and');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.in-seg.segment-and\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -27,8 +27,8 @@ final class EnabledWithContextsTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['' => ['domain' => 'prefab.cloud'], 'user' => ['key' => 'michael']]);
-        $actual = $scope->featureIsOn('feature-flag.in-seg.segment-and', ['user' => ['key' => 'james']]);
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.in-seg.segment-and\', [\'user\' => [\'key\' => \'james\']])');
+        $actual = $scope->isEnabled('feature-flag.in-seg.segment-and', ['user' => ['key' => 'james']]);
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.in-seg.segment-and\', [\'user\' => [\'key\' => \'james\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -37,8 +37,8 @@ final class EnabledWithContextsTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['' => ['domain' => 'example.com'], 'user' => ['key' => 'nobody']]);
-        $actual = $scope->featureIsOn('feature-flag.in-seg.segment-and');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.in-seg.segment-and\')');
+        $actual = $scope->isEnabled('feature-flag.in-seg.segment-and');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.in-seg.segment-and\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -47,8 +47,8 @@ final class EnabledWithContextsTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['' => ['domain' => 'example.com'], 'user' => ['key' => 'nobody']]);
-        $actual = $scope->featureIsOn('feature-flag.in-seg.segment-and', ['user' => ['key' => 'michael']]);
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.in-seg.segment-and\', [\'user\' => [\'key\' => \'michael\']])');
+        $actual = $scope->isEnabled('feature-flag.in-seg.segment-and', ['user' => ['key' => 'michael']]);
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.in-seg.segment-and\', [\'user\' => [\'key\' => \'michael\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -57,8 +57,8 @@ final class EnabledWithContextsTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['' => ['domain' => 'example.com'], 'user' => ['key' => 'nobody']]);
-        $actual = $scope->featureIsOn('feature-flag.in-seg.segment-and', ['' => ['domain' => 'prefab.cloud']]);
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.in-seg.segment-and\', [\'\' => [\'domain\' => \'prefab.cloud\']])');
+        $actual = $scope->isEnabled('feature-flag.in-seg.segment-and', ['' => ['domain' => 'prefab.cloud']]);
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.in-seg.segment-and\', [\'\' => [\'domain\' => \'prefab.cloud\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -67,8 +67,8 @@ final class EnabledWithContextsTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['' => ['domain' => 'example.com'], 'user' => ['key' => 'michael']]);
-        $actual = $scope->featureIsOn('feature-flag.in-seg.segment-and', ['' => ['domain' => 'prefab.cloud']]);
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.in-seg.segment-and\', [\'\' => [\'domain\' => \'prefab.cloud\']])');
+        $actual = $scope->isEnabled('feature-flag.in-seg.segment-and', ['' => ['domain' => 'prefab.cloud']]);
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.in-seg.segment-and\', [\'\' => [\'domain\' => \'prefab.cloud\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -77,8 +77,8 @@ final class EnabledWithContextsTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['' => ['domain' => 'example.com'], 'user' => ['key' => 'nobody']]);
-        $actual = $scope->featureIsOn('feature-flag.in-seg.segment-and', ['user' => ['key' => 'michael'], '' => ['domain' => 'prefab.cloud']]);
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.in-seg.segment-and\', [\'user\' => [\'key\' => \'michael\'], \'\' => [\'domain\' => \'prefab.cloud\']])');
+        $actual = $scope->isEnabled('feature-flag.in-seg.segment-and', ['user' => ['key' => 'michael'], '' => ['domain' => 'prefab.cloud']]);
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.in-seg.segment-and\', [\'user\' => [\'key\' => \'michael\'], \'\' => [\'domain\' => \'prefab.cloud\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -86,8 +86,8 @@ final class EnabledWithContextsTest extends IntegrationTestCase
     public function testReturnsFalseForRuleWithDifferentCaseOnContextPropertyName(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('mixed.case.property.name', ['user' => ['IsHuman' => 'verified']]);
-        self::assertSame(false, $actual, '$client->featureIsOn(\'mixed.case.property.name\', [\'user\' => [\'IsHuman\' => \'verified\']])');
+        $actual = $client->isEnabled('mixed.case.property.name', ['user' => ['IsHuman' => 'verified']]);
+        self::assertSame(false, $actual, '$client->isEnabled(\'mixed.case.property.name\', [\'user\' => [\'IsHuman\' => \'verified\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -95,8 +95,8 @@ final class EnabledWithContextsTest extends IntegrationTestCase
     public function testReturnsTrueForMatchingCaseOnContextPropertyName(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('mixed.case.property.name', ['user' => ['isHuman' => 'verified']]);
-        self::assertSame(true, $actual, '$client->featureIsOn(\'mixed.case.property.name\', [\'user\' => [\'isHuman\' => \'verified\']])');
+        $actual = $client->isEnabled('mixed.case.property.name', ['user' => ['isHuman' => 'verified']]);
+        self::assertSame(true, $actual, '$client->isEnabled(\'mixed.case.property.name\', [\'user\' => [\'isHuman\' => \'verified\']])');
         $this->acknowledgeExpectedWarnings();
     }
 }

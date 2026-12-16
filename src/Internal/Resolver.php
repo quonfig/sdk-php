@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Quonfig\Internal;
 
-use Quonfig\Exception\MissingEnvVar;
-use Quonfig\Exception\TypeMismatch;
-use Quonfig\Exception\UnableToCoerce;
-use Quonfig\Exception\UnableToDecrypt;
+use Quonfig\Exception\DecryptionError;
+use Quonfig\Exception\EnvVarParseError;
+use Quonfig\Exception\MissingEnvVarError;
+use Quonfig\Exception\TypeMismatchError;
 use Quonfig\Internal\Envelope\Config;
 use Quonfig\Internal\Envelope\ConfigType;
 use Quonfig\Internal\Envelope\Provided;
@@ -29,9 +29,9 @@ final class Resolver
     public function __construct(private readonly Reader $secrets) {}
 
     /**
-     * @throws MissingEnvVar
-     * @throws UnableToCoerce
-     * @throws UnableToDecrypt
+     * @throws MissingEnvVarError
+     * @throws EnvVarParseError
+     * @throws DecryptionError
      */
     public function resolve(Value $value, Config $config): Value
     {
@@ -46,36 +46,36 @@ final class Resolver
         return $value;
     }
 
-    /** @throws UnableToDecrypt */
+    /** @throws DecryptionError */
     private function resolveSecret(Value $value, string $key): Value
     {
         if ($value->type !== ValueType::String || !\is_string($value->value)) {
-            throw new UnableToDecrypt(\sprintf('config "%s": secret value is not a qf1 string', $key));
+            throw new DecryptionError(\sprintf('config "%s": secret value is not a qf1 string', $key));
         }
         try {
             $plain = $this->secrets->decrypt($value->value);
         } catch (Qf1Error $e) {
-            throw new UnableToDecrypt(\sprintf('config "%s": %s', $key, $e->getMessage()), 0, $e);
+            throw new DecryptionError(\sprintf('config "%s": %s', $key, $e->getMessage()), 0, $e);
         }
 
         return Value::of(ValueType::String, $plain, true);
     }
 
     /**
-     * @throws MissingEnvVar
-     * @throws UnableToCoerce
+     * @throws MissingEnvVarError
+     * @throws EnvVarParseError
      */
     private static function resolveProvided(Provided $provided, Config $config): Value
     {
         $raw = getenv($provided->lookup);
         if ($raw === false) {
-            throw new MissingEnvVar(\sprintf('environment variable "%s" not set for config "%s"', $provided->lookup, $config->key));
+            throw new MissingEnvVarError(\sprintf('environment variable "%s" not set for config "%s"', $provided->lookup, $config->key));
         }
         $type = $config->valueType ?? ValueType::String;
         $coerced = self::coerce($raw, $type);
         if ($coerced === null) {
             // Never echo the variable's value: env vars carry secrets.
-            throw new UnableToCoerce(\sprintf('environment variable "%s" cannot be converted to %s for config "%s"', $provided->lookup, $type->value, $config->key));
+            throw new EnvVarParseError(\sprintf('environment variable "%s" cannot be converted to %s for config "%s"', $provided->lookup, $type->value, $config->key));
         }
 
         return Value::of(match ($type) {
@@ -134,12 +134,12 @@ final class Resolver
      * typed_read.go): no string coercion, int -> float allowed, float ->
      * int only when whole and within +/-(2^53-1).
      *
-     * @throws TypeMismatch
-     * @throws UnableToCoerce
+     * @throws TypeMismatchError
+     * @throws EnvVarParseError
      */
     public static function convert(string $key, Value $v, ValueType $want): mixed
     {
-        $mismatch = static fn(): TypeMismatch => new TypeMismatch(\sprintf('config "%s" has type %s, expected %s', $key, $v->typeName, $want->value));
+        $mismatch = static fn(): TypeMismatchError => new TypeMismatchError(\sprintf('config "%s" has type %s, expected %s', $key, $v->typeName, $want->value));
 
         switch ($want) {
             case ValueType::String:
@@ -194,7 +194,7 @@ final class Resolver
                 try {
                     return Duration::parseMillis($v->value);
                 } catch (\InvalidArgumentException $e) {
-                    throw new UnableToCoerce(\sprintf('config "%s": %s', $key, $e->getMessage()));
+                    throw new EnvVarParseError(\sprintf('config "%s": %s', $key, $e->getMessage()));
                 }
             default:
                 throw $mismatch();

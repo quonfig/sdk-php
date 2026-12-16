@@ -46,8 +46,7 @@ jobs:
         with:
           repository: quonfig/integration-test-data
           path: integration-test-data
-          # v2026.12.16: the php generator target (qfg-mbxe1.7).
-          ref: v2026.12.16
+          ref: v2026.12.16.2
 
       # Every workflow's integration-test-data checkout must pin the same ref
       # (qfg-6vno.7); copied from sdk-ruby.

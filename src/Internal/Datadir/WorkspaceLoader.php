@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Quonfig\Internal\Datadir;
 
 use Psr\Log\LoggerInterface;
-use Quonfig\Exception\InvalidEnvironment;
-use Quonfig\Exception\MissingEnvironment;
+use Quonfig\Exception\InvalidEnvironmentError;
+use Quonfig\Exception\MissingEnvironmentError;
 use Quonfig\Exception\QuonfigException;
 use Quonfig\Internal\Envelope\Config;
 use Quonfig\Internal\Envelope\ConfigEnvelope;
@@ -36,8 +36,8 @@ final class WorkspaceLoader
     /**
      * @param string|null $environment the environment option or QUONFIG_ENVIRONMENT
      *
-     * @throws MissingEnvironment when no environment is given
-     * @throws InvalidEnvironment when the workspace does not declare it
+     * @throws MissingEnvironmentError when no environment is given
+     * @throws InvalidEnvironmentError when the workspace does not declare it
      * @throws QuonfigException   when no document loads at all
      */
     public static function load(string $dir, ?string $environment, LoggerInterface $logger): ConfigEnvelope
@@ -163,8 +163,8 @@ final class WorkspaceLoader
     /**
      * @param list<mixed> $documents
      *
-     * @throws MissingEnvironment
-     * @throws InvalidEnvironment
+     * @throws MissingEnvironmentError
+     * @throws InvalidEnvironmentError
      */
     private static function resolveEnvironment(string $dir, ?string $override, array $documents): string
     {
@@ -174,14 +174,14 @@ final class WorkspaceLoader
                 return $override;
             }
 
-            throw new InvalidEnvironment(\sprintf('environment "%s" not found in workspace; available environments: %s', $override, implode(', ', $available)));
+            throw new InvalidEnvironmentError(\sprintf('environment "%s" not found in workspace; available environments: %s', $override, implode(', ', $available)));
         }
         // No auto-selection: datadir mode always needs an explicit environment.
         if ($available === []) {
-            throw new MissingEnvironment('environment required for datadir mode; set the environment option or the QUONFIG_ENVIRONMENT env var');
+            throw new MissingEnvironmentError('environment required for datadir mode; set the environment option or the QUONFIG_ENVIRONMENT env var');
         }
 
-        throw new MissingEnvironment(\sprintf('environment required for datadir mode (available: %s); set the environment option or the QUONFIG_ENVIRONMENT env var', implode(', ', $available)));
+        throw new MissingEnvironmentError(\sprintf('environment required for datadir mode (available: %s); set the environment option or the QUONFIG_ENVIRONMENT env var', implode(', ', $available)));
     }
 
     /**

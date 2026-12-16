@@ -11,11 +11,11 @@ namespace Quonfig\Exception;
  *
  * $reason is "unavailable" (every attempt failed until initTimeout),
  * "unauthorized" (every delivery leg rejected the SDK key; raised at once)
- * or "timeout" (see InitializationTimeout). The message names the delivery
+ * or "timeout" (see InitializationTimeoutError). The message names the delivery
  * hosts and each leg's error, never the SDK key, URL userinfo or a response
  * body.
  */
-class InitFailed extends QuonfigException
+class InitializationError extends QuonfigException
 {
     public function __construct(
         string $message,

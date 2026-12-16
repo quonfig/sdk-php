@@ -15,7 +15,7 @@ final class DatadirValueTypeTest extends IntegrationTestCase
     // datadir int config value is loaded as a number, not a string
     public function testDatadirIntConfigValueIsLoadedAsANumberNotAString(): void
     {
-        $client = $this->newClient(['dataDir' => $this->dataDir(), 'environment' => 'Production']);
+        $client = $this->newClient(['datadir' => $this->dataDir(), 'environment' => 'Production']);
         self::assertSame(123, $client->getInt('brand.new.int'));
         $raw = $client->evaluateDetails('brand.new.int')->value;
         self::assertTrue(is_int($raw) || is_float($raw), 'datadir loader must load brand.new.int as a number, got ' . get_debug_type($raw));
@@ -24,7 +24,7 @@ final class DatadirValueTypeTest extends IntegrationTestCase
     // datadir double config value is loaded as a number, not a string
     public function testDatadirDoubleConfigValueIsLoadedAsANumberNotAString(): void
     {
-        $client = $this->newClient(['dataDir' => $this->dataDir(), 'environment' => 'Production']);
+        $client = $this->newClient(['datadir' => $this->dataDir(), 'environment' => 'Production']);
         self::assertSame(9.95, $client->getFloat('my-double-key'));
         $raw = $client->evaluateDetails('my-double-key')->value;
         self::assertTrue(is_int($raw) || is_float($raw), 'datadir loader must load my-double-key as a number, got ' . get_debug_type($raw));

@@ -31,6 +31,7 @@ final class ShutdownOrderTest extends TestCase
 
     protected function tearDown(): void
     {
+        Stores::useDirForTests(null);
         foreach ($this->stubs as $s) {
             $s->stop();
         }
@@ -53,7 +54,8 @@ final class ShutdownOrderTest extends TestCase
 
         // A stale snapshot on this host: the request serves it, and the
         // refresh is due after the response.
-        $store = Stores::select($this->dir, Stores::id('shutdown-key', $urls), new CapturingLogger());
+        Stores::useDirForTests($this->dir);
+        $store = Stores::select(Stores::id('shutdown-key', $urls), new CapturingLogger());
         $rec = new StoreRecord();
         $rec->envelope = FakeTransport::envelope(5, 'v1', 'k', 'stale');
         $rec->generation = 5;
@@ -65,10 +67,10 @@ final class ShutdownOrderTest extends TestCase
         $script = $this->dir . '/request.php';
         file_put_contents($script, '<?php
 require ' . var_export(\dirname(__DIR__, 2) . '/vendor/autoload.php', true) . ';
+Quonfig\Internal\Store\Stores::useDirForTests(' . var_export($this->dir, true) . ');
 $client = new Quonfig\Client(' . var_export([
             'sdkKey' => 'shutdown-key',
             'apiUrls' => $urls,
-            'storePath' => $this->dir,
             'telemetryUrl' => $telemetry->url(),
         ], true) . ');
 echo $client->getString("k");

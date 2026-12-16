@@ -24,8 +24,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testReturnsTheCorrectValueForASimpleFlag(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('feature-flag.simple');
-        self::assertSame(true, $actual, '$client->featureIsOn(\'feature-flag.simple\')');
+        $actual = $client->isEnabled('feature-flag.simple');
+        self::assertSame(true, $actual, '$client->isEnabled(\'feature-flag.simple\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -33,8 +33,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testAlwaysReturnsFalseForANonBooleanFlag(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('feature-flag.integer');
-        self::assertSame(false, $actual, '$client->featureIsOn(\'feature-flag.integer\')');
+        $actual = $client->isEnabled('feature-flag.integer');
+        self::assertSame(false, $actual, '$client->isEnabled(\'feature-flag.integer\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -42,8 +42,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testReturnsFalseForAFlagKeyThatDoesNotExist(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('my-missing-key');
-        self::assertSame(false, $actual, '$client->featureIsOn(\'my-missing-key\')');
+        $actual = $client->isEnabled('my-missing-key');
+        self::assertSame(false, $actual, '$client->isEnabled(\'my-missing-key\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -51,8 +51,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testReturnsFalseForAFlagKeyThatDoesNotExistWithAContext(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('my-missing-key', ['user' => ['key' => 'michael', 'email' => 'michael@example.com']]);
-        self::assertSame(false, $actual, '$client->featureIsOn(\'my-missing-key\', [\'user\' => [\'key\' => \'michael\', \'email\' => \'michael@example.com\']])');
+        $actual = $client->isEnabled('my-missing-key', ['user' => ['key' => 'michael', 'email' => 'michael@example.com']]);
+        self::assertSame(false, $actual, '$client->isEnabled(\'my-missing-key\', [\'user\' => [\'key\' => \'michael\', \'email\' => \'michael@example.com\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -60,8 +60,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testReturnsTrueForAPROPISONEOFRuleWhenAnyPropMatches(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('feature-flag.properties.positive', ['' => ['name' => 'michael', 'domain' => 'something.com']]);
-        self::assertSame(true, $actual, '$client->featureIsOn(\'feature-flag.properties.positive\', [\'\' => [\'name\' => \'michael\', \'domain\' => \'something.com\']])');
+        $actual = $client->isEnabled('feature-flag.properties.positive', ['' => ['name' => 'michael', 'domain' => 'something.com']]);
+        self::assertSame(true, $actual, '$client->isEnabled(\'feature-flag.properties.positive\', [\'\' => [\'name\' => \'michael\', \'domain\' => \'something.com\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -69,8 +69,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testReturnsFalseForAPROPISONEOFRuleWhenNoPropMatches(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('feature-flag.properties.positive', ['' => ['name' => 'lauren', 'domain' => 'something.com']]);
-        self::assertSame(false, $actual, '$client->featureIsOn(\'feature-flag.properties.positive\', [\'\' => [\'name\' => \'lauren\', \'domain\' => \'something.com\']])');
+        $actual = $client->isEnabled('feature-flag.properties.positive', ['' => ['name' => 'lauren', 'domain' => 'something.com']]);
+        self::assertSame(false, $actual, '$client->isEnabled(\'feature-flag.properties.positive\', [\'\' => [\'name\' => \'lauren\', \'domain\' => \'something.com\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -78,8 +78,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testReturnsTrueForAPROPISNOTONEOFRuleWhenAnyPropDoesnTMatch(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('feature-flag.properties.negative', ['' => ['name' => 'lauren', 'domain' => 'prefab.cloud']]);
-        self::assertSame(true, $actual, '$client->featureIsOn(\'feature-flag.properties.negative\', [\'\' => [\'name\' => \'lauren\', \'domain\' => \'prefab.cloud\']])');
+        $actual = $client->isEnabled('feature-flag.properties.negative', ['' => ['name' => 'lauren', 'domain' => 'prefab.cloud']]);
+        self::assertSame(true, $actual, '$client->isEnabled(\'feature-flag.properties.negative\', [\'\' => [\'name\' => \'lauren\', \'domain\' => \'prefab.cloud\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -87,8 +87,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testReturnsFalseForAPROPISNOTONEOFRuleWhenAllPropsMatch(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('feature-flag.properties.negative', ['' => ['name' => 'michael', 'domain' => 'prefab.cloud']]);
-        self::assertSame(false, $actual, '$client->featureIsOn(\'feature-flag.properties.negative\', [\'\' => [\'name\' => \'michael\', \'domain\' => \'prefab.cloud\']])');
+        $actual = $client->isEnabled('feature-flag.properties.negative', ['' => ['name' => 'michael', 'domain' => 'prefab.cloud']]);
+        self::assertSame(false, $actual, '$client->isEnabled(\'feature-flag.properties.negative\', [\'\' => [\'name\' => \'michael\', \'domain\' => \'prefab.cloud\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -97,8 +97,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['' => ['email' => 'jeff@prefab.cloud']]);
-        $actual = $scope->featureIsOn('feature-flag.ends-with-one-of.positive');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.ends-with-one-of.positive\')');
+        $actual = $scope->isEnabled('feature-flag.ends-with-one-of.positive');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.ends-with-one-of.positive\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -106,8 +106,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testReturnsFalseForPROPENDSWITHONEOFRuleWhenTheGivenPropDoesnTHaveAMatchingSuffix(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('feature-flag.ends-with-one-of.positive', ['' => ['email' => 'jeff@test.com']]);
-        self::assertSame(false, $actual, '$client->featureIsOn(\'feature-flag.ends-with-one-of.positive\', [\'\' => [\'email\' => \'jeff@test.com\']])');
+        $actual = $client->isEnabled('feature-flag.ends-with-one-of.positive', ['' => ['email' => 'jeff@test.com']]);
+        self::assertSame(false, $actual, '$client->isEnabled(\'feature-flag.ends-with-one-of.positive\', [\'\' => [\'email\' => \'jeff@test.com\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -116,8 +116,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['' => ['email' => 'michael@test.com']]);
-        $actual = $scope->featureIsOn('feature-flag.ends-with-one-of.negative');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.ends-with-one-of.negative\')');
+        $actual = $scope->isEnabled('feature-flag.ends-with-one-of.negative');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.ends-with-one-of.negative\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -125,8 +125,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testReturnsFalseForPROPDOESNOTENDWITHONEOFRuleWhenTheGivenPropHasAMatchingSuffix(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('feature-flag.ends-with-one-of.negative', ['' => ['email' => 'michael@prefab.cloud']]);
-        self::assertSame(false, $actual, '$client->featureIsOn(\'feature-flag.ends-with-one-of.negative\', [\'\' => [\'email\' => \'michael@prefab.cloud\']])');
+        $actual = $client->isEnabled('feature-flag.ends-with-one-of.negative', ['' => ['email' => 'michael@prefab.cloud']]);
+        self::assertSame(false, $actual, '$client->isEnabled(\'feature-flag.ends-with-one-of.negative\', [\'\' => [\'email\' => \'michael@prefab.cloud\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -135,8 +135,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['email' => 'foo@prefab.cloud']]);
-        $actual = $scope->featureIsOn('feature-flag.starts-with-one-of.positive');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.starts-with-one-of.positive\')');
+        $actual = $scope->isEnabled('feature-flag.starts-with-one-of.positive');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.starts-with-one-of.positive\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -145,8 +145,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['email' => 'notfoo@prefab.cloud']]);
-        $actual = $scope->featureIsOn('feature-flag.starts-with-one-of.positive');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.starts-with-one-of.positive\')');
+        $actual = $scope->isEnabled('feature-flag.starts-with-one-of.positive');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.starts-with-one-of.positive\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -155,8 +155,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['email' => 'notfoo@prefab.cloud']]);
-        $actual = $scope->featureIsOn('feature-flag.starts-with-one-of.negative');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.starts-with-one-of.negative\')');
+        $actual = $scope->isEnabled('feature-flag.starts-with-one-of.negative');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.starts-with-one-of.negative\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -165,8 +165,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['email' => 'foo@prefab.cloud']]);
-        $actual = $scope->featureIsOn('feature-flag.starts-with-one-of.negative');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.starts-with-one-of.negative\')');
+        $actual = $scope->isEnabled('feature-flag.starts-with-one-of.negative');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.starts-with-one-of.negative\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -175,8 +175,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['email' => 'somefoo@prefab.cloud']]);
-        $actual = $scope->featureIsOn('feature-flag.contains-one-of.positive');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.contains-one-of.positive\')');
+        $actual = $scope->isEnabled('feature-flag.contains-one-of.positive');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.contains-one-of.positive\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -185,8 +185,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['email' => 'info@prefab.cloud']]);
-        $actual = $scope->featureIsOn('feature-flag.contains-one-of.positive');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.contains-one-of.positive\')');
+        $actual = $scope->isEnabled('feature-flag.contains-one-of.positive');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.contains-one-of.positive\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -195,8 +195,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['email' => 'info@prefab.cloud']]);
-        $actual = $scope->featureIsOn('feature-flag.contains-one-of.negative');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.contains-one-of.negative\')');
+        $actual = $scope->isEnabled('feature-flag.contains-one-of.negative');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.contains-one-of.negative\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -205,8 +205,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['email' => 'notfoo@prefab.cloud']]);
-        $actual = $scope->featureIsOn('feature-flag.contains-one-of.negative');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.contains-one-of.negative\')');
+        $actual = $scope->isEnabled('feature-flag.contains-one-of.negative');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.contains-one-of.negative\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -215,8 +215,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['key' => 'lauren']]);
-        $actual = $scope->featureIsOn('feature-flag.in-segment.positive');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.in-segment.positive\')');
+        $actual = $scope->isEnabled('feature-flag.in-segment.positive');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.in-segment.positive\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -224,8 +224,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testReturnsFalseForINSEGWhenTheSegmentRuleDoesnTMatch(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('feature-flag.in-segment.positive', ['user' => ['key' => 'josh']]);
-        self::assertSame(false, $actual, '$client->featureIsOn(\'feature-flag.in-segment.positive\', [\'user\' => [\'key\' => \'josh\']])');
+        $actual = $client->isEnabled('feature-flag.in-segment.positive', ['user' => ['key' => 'josh']]);
+        self::assertSame(false, $actual, '$client->isEnabled(\'feature-flag.in-segment.positive\', [\'user\' => [\'key\' => \'josh\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -234,8 +234,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['key' => 'josh'], '' => ['domain' => 'prefab.cloud']]);
-        $actual = $scope->featureIsOn('feature-flag.in-seg.segment-and');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.in-seg.segment-and\')');
+        $actual = $scope->isEnabled('feature-flag.in-seg.segment-and');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.in-seg.segment-and\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -243,8 +243,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testReturnsTrueForINSEGSegmentAndIfAllRulesMatches(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('feature-flag.in-seg.segment-and', ['user' => ['key' => 'michael'], '' => ['domain' => 'prefab.cloud']]);
-        self::assertSame(true, $actual, '$client->featureIsOn(\'feature-flag.in-seg.segment-and\', [\'user\' => [\'key\' => \'michael\'], \'\' => [\'domain\' => \'prefab.cloud\']])');
+        $actual = $client->isEnabled('feature-flag.in-seg.segment-and', ['user' => ['key' => 'michael'], '' => ['domain' => 'prefab.cloud']]);
+        self::assertSame(true, $actual, '$client->isEnabled(\'feature-flag.in-seg.segment-and\', [\'user\' => [\'key\' => \'michael\'], \'\' => [\'domain\' => \'prefab.cloud\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -253,8 +253,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['key' => 'michael'], '' => ['domain' => 'example.com']]);
-        $actual = $scope->featureIsOn('feature-flag.in-seg.segment-or');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.in-seg.segment-or\')');
+        $actual = $scope->isEnabled('feature-flag.in-seg.segment-or');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.in-seg.segment-or\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -262,8 +262,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testReturnsTrueForINSEGSegmentOrIfAnySegmentRuleMatchesProp(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('feature-flag.in-seg.segment-or', ['user' => ['key' => 'nobody'], '' => ['domain' => 'gmail.com']]);
-        self::assertSame(true, $actual, '$client->featureIsOn(\'feature-flag.in-seg.segment-or\', [\'user\' => [\'key\' => \'nobody\'], \'\' => [\'domain\' => \'gmail.com\']])');
+        $actual = $client->isEnabled('feature-flag.in-seg.segment-or', ['user' => ['key' => 'nobody'], '' => ['domain' => 'gmail.com']]);
+        self::assertSame(true, $actual, '$client->isEnabled(\'feature-flag.in-seg.segment-or\', [\'user\' => [\'key\' => \'nobody\'], \'\' => [\'domain\' => \'gmail.com\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -272,8 +272,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['key' => 'josh']]);
-        $actual = $scope->featureIsOn('feature-flag.in-segment.negative');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.in-segment.negative\')');
+        $actual = $scope->isEnabled('feature-flag.in-segment.negative');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.in-segment.negative\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -281,8 +281,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testReturnsFalseForNOTINSEGWhenTheSegmentRuleMatches(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('feature-flag.in-segment.negative', ['user' => ['key' => 'michael']]);
-        self::assertSame(false, $actual, '$client->featureIsOn(\'feature-flag.in-segment.negative\', [\'user\' => [\'key\' => \'michael\']])');
+        $actual = $client->isEnabled('feature-flag.in-segment.negative', ['user' => ['key' => 'michael']]);
+        self::assertSame(false, $actual, '$client->isEnabled(\'feature-flag.in-segment.negative\', [\'user\' => [\'key\' => \'michael\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -291,8 +291,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['key' => 'josh'], '' => ['domain' => 'prefab.cloud']]);
-        $actual = $scope->featureIsOn('feature-flag.in-segment.multiple-criteria.negative');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.in-segment.multiple-criteria.negative\')');
+        $actual = $scope->isEnabled('feature-flag.in-segment.multiple-criteria.negative');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.in-segment.multiple-criteria.negative\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -300,8 +300,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testReturnsTrueForNOTINSEGIfNoSegmentRuleMatches(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('feature-flag.in-segment.multiple-criteria.negative', ['user' => ['key' => 'josh'], '' => ['domain' => 'something.com']]);
-        self::assertSame(true, $actual, '$client->featureIsOn(\'feature-flag.in-segment.multiple-criteria.negative\', [\'user\' => [\'key\' => \'josh\'], \'\' => [\'domain\' => \'something.com\']])');
+        $actual = $client->isEnabled('feature-flag.in-segment.multiple-criteria.negative', ['user' => ['key' => 'josh'], '' => ['domain' => 'something.com']]);
+        self::assertSame(true, $actual, '$client->isEnabled(\'feature-flag.in-segment.multiple-criteria.negative\', [\'user\' => [\'key\' => \'josh\'], \'\' => [\'domain\' => \'something.com\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -310,8 +310,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['key' => 'josh'], '' => ['domain' => 'prefab.cloud']]);
-        $actual = $scope->featureIsOn('feature-flag.not-in-seg.segment-and');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.not-in-seg.segment-and\')');
+        $actual = $scope->isEnabled('feature-flag.not-in-seg.segment-and');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.not-in-seg.segment-and\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -319,8 +319,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testReturnsTrueForINSEGSegmentAndIfNotSegmentRuleFailsToMatch(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('feature-flag.in-seg.segment-and', ['user' => ['key' => 'josh'], '' => ['domain' => 'prefab.cloud']]);
-        self::assertSame(false, $actual, '$client->featureIsOn(\'feature-flag.in-seg.segment-and\', [\'user\' => [\'key\' => \'josh\'], \'\' => [\'domain\' => \'prefab.cloud\']])');
+        $actual = $client->isEnabled('feature-flag.in-seg.segment-and', ['user' => ['key' => 'josh'], '' => ['domain' => 'prefab.cloud']]);
+        self::assertSame(false, $actual, '$client->isEnabled(\'feature-flag.in-seg.segment-and\', [\'user\' => [\'key\' => \'josh\'], \'\' => [\'domain\' => \'prefab.cloud\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -329,8 +329,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['key' => 'michael'], '' => ['domain' => 'prefab.cloud']]);
-        $actual = $scope->featureIsOn('feature-flag.not-in-seg.segment-and');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.not-in-seg.segment-and\')');
+        $actual = $scope->isEnabled('feature-flag.not-in-seg.segment-and');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.not-in-seg.segment-and\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -338,8 +338,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testReturnsTrueForNOTINSEGSegmentOrIfNoSegmentRuleMatches(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('feature-flag.not-in-seg.segment-or', ['user' => ['key' => 'nobody'], '' => ['domain' => 'example.com']]);
-        self::assertSame(true, $actual, '$client->featureIsOn(\'feature-flag.not-in-seg.segment-or\', [\'user\' => [\'key\' => \'nobody\'], \'\' => [\'domain\' => \'example.com\']])');
+        $actual = $client->isEnabled('feature-flag.not-in-seg.segment-or', ['user' => ['key' => 'nobody'], '' => ['domain' => 'example.com']]);
+        self::assertSame(true, $actual, '$client->isEnabled(\'feature-flag.not-in-seg.segment-or\', [\'user\' => [\'key\' => \'nobody\'], \'\' => [\'domain\' => \'example.com\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -348,8 +348,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['key' => 'nobody'], '' => ['domain' => 'gmail.com']]);
-        $actual = $scope->featureIsOn('feature-flag.not-in-seg.segment-or');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.not-in-seg.segment-or\')');
+        $actual = $scope->isEnabled('feature-flag.not-in-seg.segment-or');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.not-in-seg.segment-or\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -357,8 +357,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testReturnsFalseForNOTINSEGSegmentOrIfOneSegmentRuleMatchesLookup(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('feature-flag.not-in-seg.segment-or', ['user' => ['key' => 'michael'], '' => ['domain' => 'example.com']]);
-        self::assertSame(false, $actual, '$client->featureIsOn(\'feature-flag.not-in-seg.segment-or\', [\'user\' => [\'key\' => \'michael\'], \'\' => [\'domain\' => \'example.com\']])');
+        $actual = $client->isEnabled('feature-flag.not-in-seg.segment-or', ['user' => ['key' => 'michael'], '' => ['domain' => 'example.com']]);
+        self::assertSame(false, $actual, '$client->isEnabled(\'feature-flag.not-in-seg.segment-or\', [\'user\' => [\'key\' => \'michael\'], \'\' => [\'domain\' => \'example.com\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -367,8 +367,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['creation_date' => '2024-11-01T00:00:00Z']]);
-        $actual = $scope->featureIsOn('feature-flag.before');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.before\')');
+        $actual = $scope->isEnabled('feature-flag.before');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.before\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -377,8 +377,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['creation_date' => 1730419200000]]);
-        $actual = $scope->featureIsOn('feature-flag.before');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.before\')');
+        $actual = $scope->isEnabled('feature-flag.before');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.before\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -387,8 +387,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['creation_date' => 1733011200000]]);
-        $actual = $scope->featureIsOn('feature-flag.before');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.before\')');
+        $actual = $scope->isEnabled('feature-flag.before');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.before\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -397,8 +397,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['creation_date' => '2025-01-01T00:00:00Z']]);
-        $actual = $scope->featureIsOn('feature-flag.before');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.before\')');
+        $actual = $scope->isEnabled('feature-flag.before');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.before\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -407,8 +407,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['creation_date' => 'not a date']]);
-        $actual = $scope->featureIsOn('feature-flag.before');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.before\')');
+        $actual = $scope->isEnabled('feature-flag.before');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.before\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -416,8 +416,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testReturnsFalseForPROPBEFORERuleUsingCurrentTimeRelativeTo20500101(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('feature-flag.before.current-time');
-        self::assertSame(true, $actual, '$client->featureIsOn(\'feature-flag.before.current-time\')');
+        $actual = $client->isEnabled('feature-flag.before.current-time');
+        self::assertSame(true, $actual, '$client->isEnabled(\'feature-flag.before.current-time\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -426,8 +426,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['creation_date' => '2025-01-01T00:00:00Z']]);
-        $actual = $scope->featureIsOn('feature-flag.after');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.after\')');
+        $actual = $scope->isEnabled('feature-flag.after');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.after\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -436,8 +436,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['creation_date' => 1735689600000]]);
-        $actual = $scope->featureIsOn('feature-flag.after');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.after\')');
+        $actual = $scope->isEnabled('feature-flag.after');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.after\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -446,8 +446,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['creation_date' => 1733011200000]]);
-        $actual = $scope->featureIsOn('feature-flag.after');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.after\')');
+        $actual = $scope->isEnabled('feature-flag.after');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.after\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -456,8 +456,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['creation_date' => '2024-01-01T00:00:00Z']]);
-        $actual = $scope->featureIsOn('feature-flag.after');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.after\')');
+        $actual = $scope->isEnabled('feature-flag.after');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.after\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -466,8 +466,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['creation_date' => 'not a date']]);
-        $actual = $scope->featureIsOn('feature-flag.after');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.after\')');
+        $actual = $scope->isEnabled('feature-flag.after');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.after\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -475,8 +475,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testReturnsFalseForPROPAFTERRuleUsingCurrentTimeRelativeTo20250101(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('feature-flag.after.current-time');
-        self::assertSame(true, $actual, '$client->featureIsOn(\'feature-flag.after.current-time\')');
+        $actual = $client->isEnabled('feature-flag.after.current-time');
+        self::assertSame(true, $actual, '$client->isEnabled(\'feature-flag.after.current-time\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -485,8 +485,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['age' => 20]]);
-        $actual = $scope->featureIsOn('feature-flag.less-than');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.less-than\')');
+        $actual = $scope->isEnabled('feature-flag.less-than');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.less-than\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -495,8 +495,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['age' => 20.5]]);
-        $actual = $scope->featureIsOn('feature-flag.less-than');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.less-than\')');
+        $actual = $scope->isEnabled('feature-flag.less-than');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.less-than\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -505,8 +505,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['age' => 30]]);
-        $actual = $scope->featureIsOn('feature-flag.less-than');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.less-than\')');
+        $actual = $scope->isEnabled('feature-flag.less-than');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.less-than\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -515,8 +515,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['age' => '20']]);
-        $actual = $scope->featureIsOn('feature-flag.less-than');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.less-than\')');
+        $actual = $scope->isEnabled('feature-flag.less-than');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.less-than\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -525,8 +525,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['age' => 20]]);
-        $actual = $scope->featureIsOn('feature-flag.less-than-or-equal');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.less-than-or-equal\')');
+        $actual = $scope->isEnabled('feature-flag.less-than-or-equal');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.less-than-or-equal\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -535,8 +535,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['age' => 20.5]]);
-        $actual = $scope->featureIsOn('feature-flag.less-than-or-equal');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.less-than-or-equal\')');
+        $actual = $scope->isEnabled('feature-flag.less-than-or-equal');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.less-than-or-equal\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -545,8 +545,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['age' => 30]]);
-        $actual = $scope->featureIsOn('feature-flag.less-than-or-equal');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.less-than-or-equal\')');
+        $actual = $scope->isEnabled('feature-flag.less-than-or-equal');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.less-than-or-equal\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -555,8 +555,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['age' => '20']]);
-        $actual = $scope->featureIsOn('feature-flag.less-than-or-equal');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.less-than-or-equal\')');
+        $actual = $scope->isEnabled('feature-flag.less-than-or-equal');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.less-than-or-equal\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -565,8 +565,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['age' => 100]]);
-        $actual = $scope->featureIsOn('feature-flag.greater-than');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.greater-than\')');
+        $actual = $scope->isEnabled('feature-flag.greater-than');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.greater-than\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -575,8 +575,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['age' => 30.5]]);
-        $actual = $scope->featureIsOn('feature-flag.greater-than');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.greater-than\')');
+        $actual = $scope->isEnabled('feature-flag.greater-than');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.greater-than\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -585,8 +585,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['age' => 32.7]]);
-        $actual = $scope->featureIsOn('feature-flag.greater-than.double');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.greater-than.double\')');
+        $actual = $scope->isEnabled('feature-flag.greater-than.double');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.greater-than.double\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -595,8 +595,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['age' => 32]]);
-        $actual = $scope->featureIsOn('feature-flag.greater-than.double');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.greater-than.double\')');
+        $actual = $scope->isEnabled('feature-flag.greater-than.double');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.greater-than.double\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -605,8 +605,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['age' => 30]]);
-        $actual = $scope->featureIsOn('feature-flag.greater-than');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.greater-than\')');
+        $actual = $scope->isEnabled('feature-flag.greater-than');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.greater-than\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -615,8 +615,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['age' => '100']]);
-        $actual = $scope->featureIsOn('feature-flag.greater-than');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.greater-than\')');
+        $actual = $scope->isEnabled('feature-flag.greater-than');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.greater-than\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -625,8 +625,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['age' => 30]]);
-        $actual = $scope->featureIsOn('feature-flag.greater-than-or-equal');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.greater-than-or-equal\')');
+        $actual = $scope->isEnabled('feature-flag.greater-than-or-equal');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.greater-than-or-equal\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -635,8 +635,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['age' => 30.5]]);
-        $actual = $scope->featureIsOn('feature-flag.greater-than-or-equal');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.greater-than-or-equal\')');
+        $actual = $scope->isEnabled('feature-flag.greater-than-or-equal');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.greater-than-or-equal\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -645,8 +645,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['age' => 30]]);
-        $actual = $scope->featureIsOn('feature-flag.greater-than-or-equal');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.greater-than-or-equal\')');
+        $actual = $scope->isEnabled('feature-flag.greater-than-or-equal');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.greater-than-or-equal\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -655,8 +655,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['age' => '100']]);
-        $actual = $scope->featureIsOn('feature-flag.greater-than-or-equal');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.greater-than-or-equal\')');
+        $actual = $scope->isEnabled('feature-flag.greater-than-or-equal');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.greater-than-or-equal\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -665,8 +665,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['code' => 'aaaaaab']]);
-        $actual = $scope->featureIsOn('feature-flag.matches');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.matches\')');
+        $actual = $scope->isEnabled('feature-flag.matches');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.matches\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -675,8 +675,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['code' => 'aa']]);
-        $actual = $scope->featureIsOn('feature-flag.matches');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.matches\')');
+        $actual = $scope->isEnabled('feature-flag.matches');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.matches\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -685,8 +685,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['code' => 'b']]);
-        $actual = $scope->featureIsOn('feature-flag.does-not-match');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.does-not-match\')');
+        $actual = $scope->isEnabled('feature-flag.does-not-match');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.does-not-match\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -695,8 +695,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['code' => 'aabb']]);
-        $actual = $scope->featureIsOn('feature-flag.does-not-match');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.does-not-match\')');
+        $actual = $scope->isEnabled('feature-flag.does-not-match');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.does-not-match\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -705,8 +705,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['code' => 'xaab']]);
-        $actual = $scope->featureIsOn('feature-flag.matches');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.matches\')');
+        $actual = $scope->isEnabled('feature-flag.matches');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.matches\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -715,8 +715,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['code' => 'xaab']]);
-        $actual = $scope->featureIsOn('feature-flag.does-not-match');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.does-not-match\')');
+        $actual = $scope->isEnabled('feature-flag.does-not-match');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.does-not-match\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -725,8 +725,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['code' => '123']]);
-        $actual = $scope->featureIsOn('feature-flag.matches.anchored');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.matches.anchored\')');
+        $actual = $scope->isEnabled('feature-flag.matches.anchored');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.matches.anchored\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -735,8 +735,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['code' => '1234']]);
-        $actual = $scope->featureIsOn('feature-flag.matches.anchored');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.matches.anchored\')');
+        $actual = $scope->isEnabled('feature-flag.matches.anchored');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.matches.anchored\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -745,8 +745,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['code' => '12a']]);
-        $actual = $scope->featureIsOn('feature-flag.matches.anchored');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.matches.anchored\')');
+        $actual = $scope->isEnabled('feature-flag.matches.anchored');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.matches.anchored\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -755,8 +755,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['code' => 123]]);
-        $actual = $scope->featureIsOn('feature-flag.matches.anchored');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.matches.anchored\')');
+        $actual = $scope->isEnabled('feature-flag.matches.anchored');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.matches.anchored\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -765,8 +765,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['key' => 'michael']]);
-        $actual = $scope->featureIsOn('feature-flag.matches.anchored');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.matches.anchored\')');
+        $actual = $scope->isEnabled('feature-flag.matches.anchored');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.matches.anchored\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -775,8 +775,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['code' => '1234']]);
-        $actual = $scope->featureIsOn('feature-flag.does-not-match.anchored');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.does-not-match.anchored\')');
+        $actual = $scope->isEnabled('feature-flag.does-not-match.anchored');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.does-not-match.anchored\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -785,8 +785,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['code' => '12a']]);
-        $actual = $scope->featureIsOn('feature-flag.does-not-match.anchored');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.does-not-match.anchored\')');
+        $actual = $scope->isEnabled('feature-flag.does-not-match.anchored');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.does-not-match.anchored\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -795,8 +795,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['code' => '123']]);
-        $actual = $scope->featureIsOn('feature-flag.does-not-match.anchored');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.does-not-match.anchored\')');
+        $actual = $scope->isEnabled('feature-flag.does-not-match.anchored');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.does-not-match.anchored\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -805,8 +805,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['code' => 123]]);
-        $actual = $scope->featureIsOn('feature-flag.does-not-match.anchored');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.does-not-match.anchored\')');
+        $actual = $scope->isEnabled('feature-flag.does-not-match.anchored');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.does-not-match.anchored\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -815,8 +815,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['key' => 'michael']]);
-        $actual = $scope->featureIsOn('feature-flag.does-not-match.anchored');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.does-not-match.anchored\')');
+        $actual = $scope->isEnabled('feature-flag.does-not-match.anchored');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.does-not-match.anchored\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -825,8 +825,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['code' => '(']]);
-        $actual = $scope->featureIsOn('feature-flag.matches.invalid-pattern');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.matches.invalid-pattern\')');
+        $actual = $scope->isEnabled('feature-flag.matches.invalid-pattern');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.matches.invalid-pattern\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -835,8 +835,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['code' => 'abc']]);
-        $actual = $scope->featureIsOn('feature-flag.does-not-match.invalid-pattern');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.does-not-match.invalid-pattern\')');
+        $actual = $scope->isEnabled('feature-flag.does-not-match.invalid-pattern');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.does-not-match.invalid-pattern\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -845,8 +845,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['code' => 'abc']]);
-        $actual = $scope->featureIsOn('feature-flag.in-segment.does-not-match');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.in-segment.does-not-match\')');
+        $actual = $scope->isEnabled('feature-flag.in-segment.does-not-match');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.in-segment.does-not-match\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -855,8 +855,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['code' => '123']]);
-        $actual = $scope->featureIsOn('feature-flag.in-segment.does-not-match');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.in-segment.does-not-match\')');
+        $actual = $scope->isEnabled('feature-flag.in-segment.does-not-match');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.in-segment.does-not-match\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -865,8 +865,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['key' => 'michael']]);
-        $actual = $scope->featureIsOn('feature-flag.in-segment.does-not-match');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.in-segment.does-not-match\')');
+        $actual = $scope->isEnabled('feature-flag.in-segment.does-not-match');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.in-segment.does-not-match\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -875,8 +875,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['id' => 'abc']]);
-        $actual = $scope->featureIsOn('feature-flag.is-present');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.is-present\')');
+        $actual = $scope->isEnabled('feature-flag.is-present');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.is-present\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -885,8 +885,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['id' => '']]);
-        $actual = $scope->featureIsOn('feature-flag.is-present');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.is-present\')');
+        $actual = $scope->isEnabled('feature-flag.is-present');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.is-present\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -895,8 +895,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['id' => 0]]);
-        $actual = $scope->featureIsOn('feature-flag.is-present');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.is-present\')');
+        $actual = $scope->isEnabled('feature-flag.is-present');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.is-present\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -905,8 +905,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['id' => false]]);
-        $actual = $scope->featureIsOn('feature-flag.is-present');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.is-present\')');
+        $actual = $scope->isEnabled('feature-flag.is-present');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.is-present\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -915,8 +915,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['id' => null]]);
-        $actual = $scope->featureIsOn('feature-flag.is-present');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.is-present\')');
+        $actual = $scope->isEnabled('feature-flag.is-present');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.is-present\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -925,8 +925,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['name' => 'bob']]);
-        $actual = $scope->featureIsOn('feature-flag.is-present');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.is-present\')');
+        $actual = $scope->isEnabled('feature-flag.is-present');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.is-present\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -934,8 +934,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testReturnsFalseForISPRESENTRuleWhenNoContextsAreProvidedAtAll(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('feature-flag.is-present');
-        self::assertSame(false, $actual, '$client->featureIsOn(\'feature-flag.is-present\')');
+        $actual = $client->isEnabled('feature-flag.is-present');
+        self::assertSame(false, $actual, '$client->isEnabled(\'feature-flag.is-present\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -944,8 +944,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['id' => 'abc']]);
-        $actual = $scope->featureIsOn('feature-flag.is-not-present');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.is-not-present\')');
+        $actual = $scope->isEnabled('feature-flag.is-not-present');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.is-not-present\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -954,8 +954,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['id' => null]]);
-        $actual = $scope->featureIsOn('feature-flag.is-not-present');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.is-not-present\')');
+        $actual = $scope->isEnabled('feature-flag.is-not-present');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.is-not-present\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -964,8 +964,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['name' => 'bob']]);
-        $actual = $scope->featureIsOn('feature-flag.is-not-present');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.is-not-present\')');
+        $actual = $scope->isEnabled('feature-flag.is-not-present');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.is-not-present\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -974,8 +974,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['organization' => ['domain' => 'example.com']]);
-        $actual = $scope->featureIsOn('feature-flag.is-present-nested');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.is-present-nested\')');
+        $actual = $scope->isEnabled('feature-flag.is-present-nested');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.is-present-nested\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -984,8 +984,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['organization' => ['name' => 'Acme Inc']]);
-        $actual = $scope->featureIsOn('feature-flag.is-present-nested');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.is-present-nested\')');
+        $actual = $scope->isEnabled('feature-flag.is-present-nested');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.is-present-nested\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -994,8 +994,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['id' => 'abc']]);
-        $actual = $scope->featureIsOn('feature-flag.is-present-nested');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.is-present-nested\')');
+        $actual = $scope->isEnabled('feature-flag.is-present-nested');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.is-present-nested\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1004,8 +1004,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['app' => ['version' => '2.0.0']]);
-        $actual = $scope->featureIsOn('feature-flag.semver-equal');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.semver-equal\')');
+        $actual = $scope->isEnabled('feature-flag.semver-equal');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.semver-equal\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1014,8 +1014,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['app' => ['version' => '2.0.1']]);
-        $actual = $scope->featureIsOn('feature-flag.semver-equal');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.semver-equal\')');
+        $actual = $scope->isEnabled('feature-flag.semver-equal');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.semver-equal\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1024,8 +1024,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['app' => ['version' => '2.0']]);
-        $actual = $scope->featureIsOn('feature-flag.semver-equal');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.semver-equal\')');
+        $actual = $scope->isEnabled('feature-flag.semver-equal');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.semver-equal\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1034,8 +1034,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['app' => ['version' => '1.5.1']]);
-        $actual = $scope->featureIsOn('feature-flag.semver-less-than');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.semver-less-than\')');
+        $actual = $scope->isEnabled('feature-flag.semver-less-than');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.semver-less-than\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1044,8 +1044,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['app' => ['version' => '2.0.0']]);
-        $actual = $scope->featureIsOn('feature-flag.semver-less-than');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.semver-less-than\')');
+        $actual = $scope->isEnabled('feature-flag.semver-less-than');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.semver-less-than\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1054,8 +1054,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['app' => ['version' => '2.2.1']]);
-        $actual = $scope->featureIsOn('feature-flag.semver-less-than');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.semver-less-than\')');
+        $actual = $scope->isEnabled('feature-flag.semver-less-than');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.semver-less-than\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1064,8 +1064,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['app' => ['version' => '2.5.1']]);
-        $actual = $scope->featureIsOn('feature-flag.semver-greater-than');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.semver-greater-than\')');
+        $actual = $scope->isEnabled('feature-flag.semver-greater-than');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.semver-greater-than\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1074,8 +1074,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['app' => ['version' => '2.0.0']]);
-        $actual = $scope->featureIsOn('feature-flag.semver-greater-than');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.semver-greater-than\')');
+        $actual = $scope->isEnabled('feature-flag.semver-greater-than');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.semver-greater-than\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1084,8 +1084,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['app' => ['version' => '0.0.5']]);
-        $actual = $scope->featureIsOn('feature-flag.semver-greater-than');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.semver-greater-than\')');
+        $actual = $scope->isEnabled('feature-flag.semver-greater-than');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.semver-greater-than\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1094,8 +1094,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['beta' => true]]);
-        $actual = $scope->featureIsOn('feature-flag.is-one-of.bool');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.is-one-of.bool\')');
+        $actual = $scope->isEnabled('feature-flag.is-one-of.bool');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.is-one-of.bool\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1104,8 +1104,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['beta' => false]]);
-        $actual = $scope->featureIsOn('feature-flag.is-one-of.bool');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.is-one-of.bool\')');
+        $actual = $scope->isEnabled('feature-flag.is-one-of.bool');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.is-one-of.bool\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1114,8 +1114,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['beta' => 'true']]);
-        $actual = $scope->featureIsOn('feature-flag.is-one-of.bool');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.is-one-of.bool\')');
+        $actual = $scope->isEnabled('feature-flag.is-one-of.bool');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.is-one-of.bool\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1124,8 +1124,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['beta' => true]]);
-        $actual = $scope->featureIsOn('feature-flag.is-not-one-of.bool');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.is-not-one-of.bool\')');
+        $actual = $scope->isEnabled('feature-flag.is-not-one-of.bool');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.is-not-one-of.bool\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1134,8 +1134,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['n' => 1]]);
-        $actual = $scope->featureIsOn('feature-flag.is-one-of.number');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.is-one-of.number\')');
+        $actual = $scope->isEnabled('feature-flag.is-one-of.number');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.is-one-of.number\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1144,8 +1144,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['n' => 1.5]]);
-        $actual = $scope->featureIsOn('feature-flag.is-one-of.number');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.is-one-of.number\')');
+        $actual = $scope->isEnabled('feature-flag.is-one-of.number');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.is-one-of.number\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1154,8 +1154,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['n' => 1234567]]);
-        $actual = $scope->featureIsOn('feature-flag.is-one-of.number');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.is-one-of.number\')');
+        $actual = $scope->isEnabled('feature-flag.is-one-of.number');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.is-one-of.number\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1164,8 +1164,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['n' => 2]]);
-        $actual = $scope->featureIsOn('feature-flag.is-one-of.number');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.is-one-of.number\')');
+        $actual = $scope->isEnabled('feature-flag.is-one-of.number');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.is-one-of.number\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1174,8 +1174,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['n' => 123]]);
-        $actual = $scope->featureIsOn('feature-flag.ends-with-one-of.number');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.ends-with-one-of.number\')');
+        $actual = $scope->isEnabled('feature-flag.ends-with-one-of.number');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.ends-with-one-of.number\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1184,8 +1184,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['n' => 124]]);
-        $actual = $scope->featureIsOn('feature-flag.ends-with-one-of.number');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.ends-with-one-of.number\')');
+        $actual = $scope->isEnabled('feature-flag.ends-with-one-of.number');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.ends-with-one-of.number\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1194,8 +1194,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['n' => 0]]);
-        $actual = $scope->featureIsOn('feature-flag.in-int-range');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.in-int-range\')');
+        $actual = $scope->isEnabled('feature-flag.in-int-range');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.in-int-range\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1204,8 +1204,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['n' => 9]]);
-        $actual = $scope->featureIsOn('feature-flag.in-int-range');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.in-int-range\')');
+        $actual = $scope->isEnabled('feature-flag.in-int-range');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.in-int-range\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1214,8 +1214,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['n' => 10]]);
-        $actual = $scope->featureIsOn('feature-flag.in-int-range');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.in-int-range\')');
+        $actual = $scope->isEnabled('feature-flag.in-int-range');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.in-int-range\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1224,8 +1224,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['n' => -1]]);
-        $actual = $scope->featureIsOn('feature-flag.in-int-range');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.in-int-range\')');
+        $actual = $scope->isEnabled('feature-flag.in-int-range');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.in-int-range\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1234,8 +1234,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['n' => 5000000000]]);
-        $actual = $scope->featureIsOn('feature-flag.in-int-range.open-end');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.in-int-range.open-end\')');
+        $actual = $scope->isEnabled('feature-flag.in-int-range.open-end');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.in-int-range.open-end\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1244,8 +1244,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['n' => -5]]);
-        $actual = $scope->featureIsOn('feature-flag.in-int-range.open-start');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.in-int-range.open-start\')');
+        $actual = $scope->isEnabled('feature-flag.in-int-range.open-start');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.in-int-range.open-start\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1254,8 +1254,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['app' => ['version' => '2.0.0-beta.1']]);
-        $actual = $scope->featureIsOn('feature-flag.semver-equal');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.semver-equal\')');
+        $actual = $scope->isEnabled('feature-flag.semver-equal');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.semver-equal\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1264,8 +1264,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['app' => ['version' => '2.0.0-beta.1']]);
-        $actual = $scope->featureIsOn('feature-flag.semver-less-than');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.semver-less-than\')');
+        $actual = $scope->isEnabled('feature-flag.semver-less-than');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.semver-less-than\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1274,8 +1274,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['app' => ['version' => '2.0.0-beta.1']]);
-        $actual = $scope->featureIsOn('feature-flag.semver-greater-than');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.semver-greater-than\')');
+        $actual = $scope->isEnabled('feature-flag.semver-greater-than');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.semver-greater-than\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1284,8 +1284,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['app' => ['version' => '2.0.0+build.5']]);
-        $actual = $scope->featureIsOn('feature-flag.semver-equal');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.semver-equal\')');
+        $actual = $scope->isEnabled('feature-flag.semver-equal');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.semver-equal\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1294,8 +1294,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['app' => ['version' => '2.0.0-alpha']]);
-        $actual = $scope->featureIsOn('feature-flag.semver-less-than.prerelease');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.semver-less-than.prerelease\')');
+        $actual = $scope->isEnabled('feature-flag.semver-less-than.prerelease');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.semver-less-than.prerelease\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1304,8 +1304,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['app' => ['version' => '2']]);
-        $actual = $scope->featureIsOn('feature-flag.semver-equal');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.semver-equal\')');
+        $actual = $scope->isEnabled('feature-flag.semver-equal');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.semver-equal\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1314,8 +1314,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['app' => ['version' => 'v2.0.0']]);
-        $actual = $scope->featureIsOn('feature-flag.semver-equal');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.semver-equal\')');
+        $actual = $scope->isEnabled('feature-flag.semver-equal');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.semver-equal\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1324,8 +1324,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['creation_date' => '2024-11-01']]);
-        $actual = $scope->featureIsOn('feature-flag.before');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.before\')');
+        $actual = $scope->isEnabled('feature-flag.before');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.before\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1334,8 +1334,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['creation_date' => '2024-11-01T00:00:00']]);
-        $actual = $scope->featureIsOn('feature-flag.before');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.before\')');
+        $actual = $scope->isEnabled('feature-flag.before');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.before\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1344,8 +1344,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['creation_date' => 'Nov 1 2024']]);
-        $actual = $scope->featureIsOn('feature-flag.before');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.before\')');
+        $actual = $scope->isEnabled('feature-flag.before');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.before\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1354,8 +1354,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['creation_date' => '2024-11-01T02:00:00+02:00']]);
-        $actual = $scope->featureIsOn('feature-flag.before');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.before\')');
+        $actual = $scope->isEnabled('feature-flag.before');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.before\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1364,8 +1364,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['creation_date' => '1730419200000']]);
-        $actual = $scope->featureIsOn('feature-flag.before');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.before\')');
+        $actual = $scope->isEnabled('feature-flag.before');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.before\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1374,8 +1374,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['creation_date' => 1730419200000]]);
-        $actual = $scope->featureIsOn('feature-flag.before.rfc3339-criterion');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.before.rfc3339-criterion\')');
+        $actual = $scope->isEnabled('feature-flag.before.rfc3339-criterion');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.before.rfc3339-criterion\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1384,8 +1384,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['creation_date' => '2025-01-01T00:00:00Z']]);
-        $actual = $scope->featureIsOn('feature-flag.before.rfc3339-criterion');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.before.rfc3339-criterion\')');
+        $actual = $scope->isEnabled('feature-flag.before.rfc3339-criterion');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.before.rfc3339-criterion\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1394,8 +1394,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['creation_date' => 500]]);
-        $actual = $scope->featureIsOn('feature-flag.after.numeric-string-criterion');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.after.numeric-string-criterion\')');
+        $actual = $scope->isEnabled('feature-flag.after.numeric-string-criterion');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.after.numeric-string-criterion\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1404,8 +1404,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['creation_date' => 1000]]);
-        $actual = $scope->featureIsOn('feature-flag.after.numeric-string-criterion');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.after.numeric-string-criterion\')');
+        $actual = $scope->isEnabled('feature-flag.after.numeric-string-criterion');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.after.numeric-string-criterion\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1414,8 +1414,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['age' => '35']]);
-        $actual = $scope->featureIsOn('feature-flag.greater-than');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.greater-than\')');
+        $actual = $scope->isEnabled('feature-flag.greater-than');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.greater-than\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1423,8 +1423,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testEnabledOnStoredBoolTrueReturnsTrue(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('getter.contract.bool');
-        self::assertSame(true, $actual, '$client->featureIsOn(\'getter.contract.bool\')');
+        $actual = $client->isEnabled('getter.contract.bool');
+        self::assertSame(true, $actual, '$client->isEnabled(\'getter.contract.bool\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1433,8 +1433,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $this->setEnv(['QUONFIG_ITD_GETTER_BOOL' => 'true']);
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('getter.contract.provided.bool');
-        self::assertSame(true, $actual, '$client->featureIsOn(\'getter.contract.provided.bool\')');
+        $actual = $client->isEnabled('getter.contract.provided.bool');
+        self::assertSame(true, $actual, '$client->isEnabled(\'getter.contract.provided.bool\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1442,8 +1442,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testEnabledOnStoredStringReturnsFalse(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('getter.contract.string');
-        self::assertSame(false, $actual, '$client->featureIsOn(\'getter.contract.string\')');
+        $actual = $client->isEnabled('getter.contract.string');
+        self::assertSame(false, $actual, '$client->isEnabled(\'getter.contract.string\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1451,8 +1451,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testEnabledOnStoredIntReturnsFalse(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('getter.contract.int');
-        self::assertSame(false, $actual, '$client->featureIsOn(\'getter.contract.int\')');
+        $actual = $client->isEnabled('getter.contract.int');
+        self::assertSame(false, $actual, '$client->isEnabled(\'getter.contract.int\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1460,8 +1460,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testEnabledOnStoredDoubleReturnsFalse(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('getter.contract.double');
-        self::assertSame(false, $actual, '$client->featureIsOn(\'getter.contract.double\')');
+        $actual = $client->isEnabled('getter.contract.double');
+        self::assertSame(false, $actual, '$client->isEnabled(\'getter.contract.double\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1469,8 +1469,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testEnabledOnStoredStringListReturnsFalse(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('getter.contract.string_list');
-        self::assertSame(false, $actual, '$client->featureIsOn(\'getter.contract.string_list\')');
+        $actual = $client->isEnabled('getter.contract.string_list');
+        self::assertSame(false, $actual, '$client->isEnabled(\'getter.contract.string_list\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1478,8 +1478,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testEnabledOnStoredJsonReturnsFalse(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('getter.contract.json');
-        self::assertSame(false, $actual, '$client->featureIsOn(\'getter.contract.json\')');
+        $actual = $client->isEnabled('getter.contract.json');
+        self::assertSame(false, $actual, '$client->isEnabled(\'getter.contract.json\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1487,8 +1487,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testEnabledOnStoredDurationReturnsFalse(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('getter.contract.duration');
-        self::assertSame(false, $actual, '$client->featureIsOn(\'getter.contract.duration\')');
+        $actual = $client->isEnabled('getter.contract.duration');
+        self::assertSame(false, $actual, '$client->isEnabled(\'getter.contract.duration\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1496,8 +1496,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testEnabledOnStoredStringTrueReturnsFalse(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('getter.contract.string.true');
-        self::assertSame(false, $actual, '$client->featureIsOn(\'getter.contract.string.true\')');
+        $actual = $client->isEnabled('getter.contract.string.true');
+        self::assertSame(false, $actual, '$client->isEnabled(\'getter.contract.string.true\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1505,8 +1505,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testEnabledOnStoredMalformedIntTwelveReturnsFalse(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('getter.contract.int.malformed');
-        self::assertSame(false, $actual, '$client->featureIsOn(\'getter.contract.int.malformed\')');
+        $actual = $client->isEnabled('getter.contract.int.malformed');
+        self::assertSame(false, $actual, '$client->isEnabled(\'getter.contract.int.malformed\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1514,8 +1514,8 @@ final class EnabledTest extends IntegrationTestCase
     public function testEnabledOnAMissingBoolEnvVarReturnsFalse(): void
     {
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('getter.contract.provided.bool.missing');
-        self::assertSame(false, $actual, '$client->featureIsOn(\'getter.contract.provided.bool.missing\')');
+        $actual = $client->isEnabled('getter.contract.provided.bool.missing');
+        self::assertSame(false, $actual, '$client->isEnabled(\'getter.contract.provided.bool.missing\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -1524,8 +1524,8 @@ final class EnabledTest extends IntegrationTestCase
     {
         $this->setEnv(['QUONFIG_KEYSET' => self::qf1TestKeyset('QUONFIG_KEYSET/1'), 'QUONFIG_KEYSETX' => self::qf1TestKeyset('QUONFIG_KEYSET_TEST/1'), 'QUONFIG_KEYSET_TEST' => self::qf1TestKeyset('QUONFIG_KEYSET_TEST/1'), 'QUONFIG_KEYSET_TEST_PROD' => self::qf1TestKeyset('QUONFIG_KEYSET_TEST_PROD/new', 'QUONFIG_KEYSET_TEST_PROD/old')]);
         $client = $this->buildClient();
-        $actual = $client->featureIsOn('qf1.secret.key.not.held');
-        self::assertSame(false, $actual, '$client->featureIsOn(\'qf1.secret.key.not.held\')');
+        $actual = $client->isEnabled('qf1.secret.key.not.held');
+        self::assertSame(false, $actual, '$client->isEnabled(\'qf1.secret.key.not.held\')');
         $this->acknowledgeExpectedWarnings();
     }
 }

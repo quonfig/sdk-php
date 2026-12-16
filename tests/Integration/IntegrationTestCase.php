@@ -7,6 +7,7 @@ namespace Quonfig\Tests\Integration;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LogLevel;
 use Quonfig\Client;
+use Quonfig\Internal\Store\Stores;
 use Quonfig\Tests\Support\CapturingLogger;
 use Quonfig\Tests\Support\HttpStub;
 use Quonfig\Tests\Support\Itd;
@@ -28,7 +29,7 @@ use Quonfig\Tests\Support\Itd;
  *
  * Delivery-mode helpers (initFailureClient, startDeliveryServer) stand up
  * local `php -S` servers (tests/Support/HttpStub.php). Every delivery client
- * gets its own storePath, so no snapshot or failure record leaks between
+ * gets its own snapshot store directory (Stores::useDirForTests), so no snapshot or failure record leaks between
  * cases. Telemetry helpers (startTelemetryClient, assertTelemetryPost) point
  * a datadir client's telemetry at a local sink and decode what the SDK's
  * own reporter POSTed, the way sdk-go's internal/fixtures
@@ -38,6 +39,9 @@ use Quonfig\Tests\Support\Itd;
 abstract class IntegrationTestCase extends TestCase
 {
     private const ENVIRONMENT = 'Production';
+
+    /** Telemetry off: neither evaluation summaries nor contexts. */
+    private const TELEMETRY_OFF = ['collectEvaluationSummaries' => false, 'contextUploadMode' => 'none'];
 
     /**
      * Log lines the SDK is REQUIRED to write on paths the shared YAML
@@ -50,7 +54,7 @@ abstract class IntegrationTestCase extends TestCase
         '/which is missing from context; hashing an empty value instead/',
         // A read that returned no value (missing key under onNoDefault
         // "warn", wrong type, malformed value, unset ENV_VAR, decryption
-        // failure), and featureIsOn on such a key: warned once per key
+        // failure), and isEnabled on such a key: warned once per key
         // (typed-getter contract, qfg-zvyy).
         '/^\[quonfig\] read of ".*" returned no value: /',
         // Delivery mode with an environment pin: the SDK key decides the
@@ -93,7 +97,7 @@ abstract class IntegrationTestCase extends TestCase
     /** @var list<HttpStub> */
     private array $stubs = [];
 
-    private ?string $storePath = null;
+    private ?string $storeDir = null;
 
     protected function setUp(): void
     {
@@ -109,14 +113,15 @@ abstract class IntegrationTestCase extends TestCase
             $stub->stop();
         }
         $this->stubs = [];
-        if ($this->storePath !== null) {
-            foreach (glob($this->storePath . '/{,.}*', GLOB_BRACE) ?: [] as $f) {
+        Stores::useDirForTests(null);
+        if ($this->storeDir !== null) {
+            foreach (glob($this->storeDir . '/{,.}*', GLOB_BRACE) ?: [] as $f) {
                 if (is_file($f)) {
                     @unlink($f);
                 }
             }
-            @rmdir($this->storePath);
-            $this->storePath = null;
+            @rmdir($this->storeDir);
+            $this->storeDir = null;
         }
         foreach ($this->savedEnv as $name => $value) {
             putenv($value === false ? $name : "{$name}={$value}");
@@ -146,26 +151,24 @@ abstract class IntegrationTestCase extends TestCase
     protected function buildClient(array $options = []): Client
     {
         return new Client(array_merge([
-            'dataDir' => $this->dataDir(),
+            'datadir' => $this->dataDir(),
             'environment' => self::ENVIRONMENT,
             'logger' => $this->logger,
-            'telemetry' => false,
-        ], $options));
+        ] + self::TELEMETRY_OFF, $options));
     }
 
     /**
      * `new Client($options)` plus only test isolation: the capturing logger,
-     * a per-test storePath, and telemetry off unless $options sets it.
+     * a per-test snapshot store directory, and telemetry off unless $options
+     * turns it on.
      *
      * @param array<string, mixed> $options
      */
     protected function newClient(array $options): Client
     {
-        return new Client(array_merge([
-            'logger' => $this->logger,
-            'telemetry' => false,
-            'storePath' => $this->storePath(),
-        ], $options));
+        Stores::useDirForTests($this->storeDir());
+
+        return new Client(array_merge(['logger' => $this->logger] + self::TELEMETRY_OFF, $options));
     }
 
     /**
@@ -236,7 +239,8 @@ abstract class IntegrationTestCase extends TestCase
         $this->stubs[] = $sink;
         $client = $this->buildClient(array_merge([
             'sdkKey' => self::TELEMETRY_SDK_KEY,
-            'telemetry' => true,
+            'collectEvaluationSummaries' => true,
+            'contextUploadMode' => 'periodic_example',
             'telemetryUrl' => $sink->url(),
         ], $options));
 
@@ -432,14 +436,14 @@ abstract class IntegrationTestCase extends TestCase
     }
 
     /** This test's own snapshot store directory. */
-    protected function storePath(): string
+    protected function storeDir(): string
     {
-        if ($this->storePath === null) {
-            $this->storePath = sys_get_temp_dir() . '/quonfig-itd-store-' . bin2hex(random_bytes(6));
-            mkdir($this->storePath, 0o700, true);
+        if ($this->storeDir === null) {
+            $this->storeDir = sys_get_temp_dir() . '/quonfig-itd-store-' . bin2hex(random_bytes(6));
+            mkdir($this->storeDir, 0o700, true);
         }
 
-        return $this->storePath;
+        return $this->storeDir;
     }
 
     /** Absolute path of integration-test-data/data/integration-tests. */

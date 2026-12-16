@@ -43,7 +43,6 @@ final class TelemetryFactory
      * @param bool|null                               $frankenphpWorker whether this is a FrankenPHP worker, by default
      */
     public static function create(
-        bool $enabled,
         ?string $sdkKey,
         string $telemetryUrl,
         bool $collectSummaries,
@@ -56,7 +55,7 @@ final class TelemetryFactory
         ?bool $canFinishRequest = null,
         ?bool $frankenphpWorker = null,
     ): ?Telemetry {
-        if (!$enabled || $sdkKey === null || $sdkKey === '' || $telemetryUrl === '') {
+        if ($sdkKey === null || $sdkKey === '' || $telemetryUrl === '') {
             return null;
         }
         if (!$collectSummaries && $contextMode === Telemetry::MODE_NONE) {

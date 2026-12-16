@@ -17,8 +17,8 @@ final class DevOverridesTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['quonfig-user' => ['email' => 'bob@foo.com']]);
-        $actual = $scope->featureIsOn('feature-flag.dev-override');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.dev-override\')');
+        $actual = $scope->isEnabled('feature-flag.dev-override');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.dev-override\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -27,8 +27,8 @@ final class DevOverridesTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['email' => 'bob@foo.com']]);
-        $actual = $scope->featureIsOn('feature-flag.dev-override');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'feature-flag.dev-override\')');
+        $actual = $scope->isEnabled('feature-flag.dev-override');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'feature-flag.dev-override\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -37,8 +37,8 @@ final class DevOverridesTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['quonfig-user' => ['email' => 'alice@foo.com']]);
-        $actual = $scope->featureIsOn('feature-flag.dev-override.multi-email');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.dev-override.multi-email\')');
+        $actual = $scope->isEnabled('feature-flag.dev-override.multi-email');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.dev-override.multi-email\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -47,8 +47,8 @@ final class DevOverridesTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['quonfig-user' => ['email' => 'bob@foo.com'], 'user' => ['country' => 'DE']]);
-        $actual = $scope->featureIsOn('feature-flag.dev-override.priority');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'feature-flag.dev-override.priority\')');
+        $actual = $scope->isEnabled('feature-flag.dev-override.priority');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'feature-flag.dev-override.priority\')');
         $this->acknowledgeExpectedWarnings();
     }
 }

@@ -6,9 +6,9 @@ namespace Quonfig\Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
 use Quonfig\Client;
-use Quonfig\Exception\MissingDefault;
+use Quonfig\Exception\MissingDefaultError;
 use Quonfig\Exception\QuonfigException;
-use Quonfig\Exception\TypeMismatch;
+use Quonfig\Exception\TypeMismatchError;
 use Quonfig\Tests\Support\CapturingLogger;
 
 final class ClientTest extends TestCase
@@ -43,7 +43,10 @@ final class ClientTest extends TestCase
 
     private function client(array $options = []): Client
     {
-        return new Client($options + ['dataDir' => $this->dir, 'environment' => 'Production', 'logger' => new CapturingLogger(), 'telemetry' => false]);
+        // Telemetry off: datadir mode reads QUONFIG_BACKEND_SDK_KEY, so a
+        // developer with it set would otherwise POST test evaluations.
+        return new Client($options + ['datadir' => $this->dir, 'environment' => 'Production', 'logger' => new CapturingLogger(),
+            'collectEvaluationSummaries' => false, 'contextUploadMode' => 'none']);
     }
 
     public function testAnUnknownOptionIsRejected(): void
@@ -60,13 +63,13 @@ final class ClientTest extends TestCase
 
     public function testNoDefaultThrowsMissingDefaultByDefault(): void
     {
-        $this->expectException(MissingDefault::class);
+        $this->expectException(MissingDefaultError::class);
         $this->client()->getString('missing');
     }
 
     public function testATypeMismatchThrowsItsOwnClassWithNoDefault(): void
     {
-        $this->expectException(TypeMismatch::class);
+        $this->expectException(TypeMismatchError::class);
         $this->client()->getString('count');
     }
 
@@ -103,7 +106,7 @@ final class ClientTest extends TestCase
         $logger = new CapturingLogger();
         $client = $this->client(['onNoDefault' => 'ignore', 'logger' => $logger]);
 
-        self::assertFalse($client->featureIsOn('count', ['user' => 'abc']));
+        self::assertFalse($client->isEnabled('count', ['user' => 'abc']));
         self::assertNotEmpty($logger->messages());
     }
 

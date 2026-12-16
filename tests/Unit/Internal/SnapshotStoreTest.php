@@ -30,6 +30,7 @@ final class SnapshotStoreTest extends TestCase
 
     protected function tearDown(): void
     {
+        Stores::useDirForTests(null);
         self::remove($this->dir);
     }
 
@@ -79,12 +80,12 @@ final class SnapshotStoreTest extends TestCase
     {
         $store = new FileStore($this->dir, 'abc');
         self::assertNull($store->probe());
-        self::assertSame(0o2775, fileperms($this->dir) & 0o7777, 'group-writable, setgid directory');
+        self::assertSame(0o700, fileperms($this->dir) & 0o7777, 'a private directory');
 
         self::assertRoundTrips($store);
 
         self::assertSame(['abc.snapshot'], array_values(array_diff(scandir($this->dir) ?: [], ['.', '..'])), 'no temp file left behind');
-        self::assertSame(0o664, fileperms($store->path()) & 0o777);
+        self::assertSame(0o600, fileperms($store->path()) & 0o777);
     }
 
     public function testFileStoreLockIsExclusiveAcrossInstances(): void
@@ -111,10 +112,20 @@ final class SnapshotStoreTest extends TestCase
 
     public function testTheSerializerRefusesForeignClasses(): void
     {
-        $evil = "quonfig-store-v1\n" . serialize(new \ArrayObject([1]));
+        $evil = "quonfig-store-v2\n" . serialize(new \ArrayObject([1]));
 
         self::assertNull(Serializer::decode($evil));
         self::assertNull(Serializer::decode(serialize(self::record())), 'no format header');
+    }
+
+    public function testARecordInTheOldV1FormatReadsAsEmpty(): void
+    {
+        // v1 records carried staleWarnedAt; decoding one would create a
+        // dynamic property (E_DEPRECATED) and re-save it forever.
+        $v1 = "quonfig-store-v1\n" . serialize(self::record());
+
+        self::assertNull(Serializer::decode($v1));
+        self::assertStringStartsWith("quonfig-store-v2\n", Serializer::encode(self::record()));
     }
 
     public function testMemoryStoreIsSharedPerIdAndCopiesOnLoad(): void
@@ -134,13 +145,14 @@ final class SnapshotStoreTest extends TestCase
         $a->unlock();
     }
 
-    public function testAnUnwritableStorePathFallsThroughToTheTempStore(): void
+    public function testWithTheTestSeamAnUnwritableDirectoryFallsThroughToMemoryNotTheSharedStores(): void
     {
         mkdir($this->dir, 0o700);
         mkdir($this->dir . '/ro', 0o500);
         $logger = new CapturingLogger();
 
-        $store = Stores::select($this->dir . '/ro/sub', 'abc', $logger, 15, $this->dir);
+        Stores::useDirForTests($this->dir . '/ro/sub');
+        $store = Stores::select('abc', $logger, 15, $this->dir);
         if (\function_exists('posix_geteuid') && posix_geteuid() === 0) {
             self::markTestSkipped('root can write anywhere');
         }
@@ -151,12 +163,11 @@ final class SnapshotStoreTest extends TestCase
         self::assertCount(1, $errors);
         self::assertStringContainsString($this->dir . '/ro/sub', $errors[0]['message']);
 
-        if (!ApcuStore::available()) {
-            $temp = Stores::tempFileStore($this->dir, 'abc');
-            self::assertSame(7, $temp->load()?->generation, 'the record is in the per-user temp store');
-            unlink($temp->path());
-            @unlink($temp->dir . '/abc.lock');
-            rmdir($temp->dir);
+        // Isolation: the record went to process memory, not to APCu or
+        // the per-user temp store another test (or process) could read.
+        self::assertFileDoesNotExist(Stores::tempFileStore($this->dir, 'abc')->path());
+        if (ApcuStore::available()) {
+            self::assertNull((new ApcuStore('abc', 15))->load());
         }
         rmdir($this->dir . '/ro');
     }
@@ -172,18 +183,19 @@ final class SnapshotStoreTest extends TestCase
         mkdir($this->dir, 0o500);
         $logger = new CapturingLogger();
 
-        $store = Stores::select($this->dir . '/sub', 'abc', $logger, 15, $this->dir);
-        Stores::select($this->dir . '/sub', 'abc', $logger, 15, $this->dir);
+        $store = Stores::select('abc', $logger, 15, $this->dir);
+        Stores::select('abc', $logger, 15, $this->dir);
 
         self::assertInstanceOf(MemoryStore::class, $store);
         $errors = array_values(array_filter($logger->records, static fn(array $r): bool => $r['level'] === LogLevel::ERROR));
         self::assertCount(1, $errors);
-        self::assertStringContainsString($this->dir . '/sub', $errors[0]['message']);
+        self::assertStringContainsString($this->dir . '/quonfig-', $errors[0]['message']);
     }
 
-    public function testStorePathSelectsAFileStore(): void
+    public function testTheTestSeamSelectsAFileStore(): void
     {
-        $store = Stores::select($this->dir, 'abc', new CapturingLogger(), 15, $this->dir);
+        Stores::useDirForTests($this->dir);
+        $store = Stores::select('abc', new CapturingLogger(), 15, $this->dir);
 
         self::assertInstanceOf(FallbackStore::class, $store);
         self::assertStringStartsWith('file ' . $this->dir . '/abc.snapshot', $store->describe());

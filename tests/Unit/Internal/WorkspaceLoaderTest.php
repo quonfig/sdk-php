@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Quonfig\Tests\Unit\Internal;
 
 use PHPUnit\Framework\TestCase;
-use Quonfig\Exception\InvalidEnvironment;
-use Quonfig\Exception\MissingEnvironment;
+use Quonfig\Exception\InvalidEnvironmentError;
+use Quonfig\Exception\MissingEnvironmentError;
 use Quonfig\Internal\Datadir\WorkspaceLoader;
 use Quonfig\Internal\Envelope\ConfigType;
 use Quonfig\Tests\Support\CapturingLogger;
@@ -114,7 +114,7 @@ final class WorkspaceLoaderTest extends TestCase
         $this->put('quonfig.json', ['environments' => ['Production']]);
         $this->put('configs/a.json', self::doc('a', 'x'));
 
-        $this->expectException(MissingEnvironment::class);
+        $this->expectException(MissingEnvironmentError::class);
         $this->expectExceptionMessage('available: Production');
         WorkspaceLoader::load($this->dir, null, new CapturingLogger());
     }
@@ -124,7 +124,7 @@ final class WorkspaceLoaderTest extends TestCase
         $this->put('quonfig.json', ['environments' => ['Production']]);
         $this->put('configs/a.json', self::doc('a', 'x'));
 
-        $this->expectException(InvalidEnvironment::class);
+        $this->expectException(InvalidEnvironmentError::class);
         WorkspaceLoader::load($this->dir, 'nonexistent', new CapturingLogger());
     }
 
@@ -133,7 +133,7 @@ final class WorkspaceLoaderTest extends TestCase
         $this->put('configs/a.json', self::doc('a', 'x', ['Beta' => 'b']));
 
         self::assertSame('Beta', WorkspaceLoader::load($this->dir, 'Beta', new CapturingLogger())->meta->environment);
-        $this->expectException(InvalidEnvironment::class);
+        $this->expectException(InvalidEnvironmentError::class);
         WorkspaceLoader::load($this->dir, 'Gamma', new CapturingLogger());
     }
 }

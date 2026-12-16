@@ -7,4 +7,4 @@ namespace Quonfig\Exception;
 /**
  * A config is provided by an environment variable that is not set.
  */
-final class MissingEnvVar extends QuonfigException {}
+final class MissingEnvVarError extends QuonfigException {}

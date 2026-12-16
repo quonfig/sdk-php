@@ -16,8 +16,8 @@ final class ContextPrecedenceTest extends IntegrationTestCase
     public function testReturnsTheCorrectFlagValueUsingTheGlobalContext1(): void
     {
         $client = $this->buildClient(['globalContext' => ['user' => ['isHuman' => 'verified']]]);
-        $actual = $client->featureIsOn('mixed.case.property.name');
-        self::assertSame(true, $actual, '$client->featureIsOn(\'mixed.case.property.name\')');
+        $actual = $client->isEnabled('mixed.case.property.name');
+        self::assertSame(true, $actual, '$client->isEnabled(\'mixed.case.property.name\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -25,8 +25,8 @@ final class ContextPrecedenceTest extends IntegrationTestCase
     public function testReturnsTheCorrectFlagValueUsingTheGlobalContext2(): void
     {
         $client = $this->buildClient(['globalContext' => ['user' => ['isHuman' => '?']]]);
-        $actual = $client->featureIsOn('mixed.case.property.name');
-        self::assertSame(false, $actual, '$client->featureIsOn(\'mixed.case.property.name\')');
+        $actual = $client->isEnabled('mixed.case.property.name');
+        self::assertSame(false, $actual, '$client->isEnabled(\'mixed.case.property.name\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -34,8 +34,8 @@ final class ContextPrecedenceTest extends IntegrationTestCase
     public function testReturnsTheCorrectFlagValueWhenLocalContextClobbersGlobalContext1(): void
     {
         $client = $this->buildClient(['globalContext' => ['user' => ['isHuman' => '?']]]);
-        $actual = $client->featureIsOn('mixed.case.property.name', ['user' => ['isHuman' => 'verified']]);
-        self::assertSame(true, $actual, '$client->featureIsOn(\'mixed.case.property.name\', [\'user\' => [\'isHuman\' => \'verified\']])');
+        $actual = $client->isEnabled('mixed.case.property.name', ['user' => ['isHuman' => 'verified']]);
+        self::assertSame(true, $actual, '$client->isEnabled(\'mixed.case.property.name\', [\'user\' => [\'isHuman\' => \'verified\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -43,8 +43,8 @@ final class ContextPrecedenceTest extends IntegrationTestCase
     public function testReturnsTheCorrectFlagValueWhenLocalContextClobbersGlobalContext2(): void
     {
         $client = $this->buildClient(['globalContext' => ['user' => ['isHuman' => 'verified']]]);
-        $actual = $client->featureIsOn('mixed.case.property.name', ['user' => ['isHuman' => '?']]);
-        self::assertSame(false, $actual, '$client->featureIsOn(\'mixed.case.property.name\', [\'user\' => [\'isHuman\' => \'?\']])');
+        $actual = $client->isEnabled('mixed.case.property.name', ['user' => ['isHuman' => '?']]);
+        self::assertSame(false, $actual, '$client->isEnabled(\'mixed.case.property.name\', [\'user\' => [\'isHuman\' => \'?\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -53,8 +53,8 @@ final class ContextPrecedenceTest extends IntegrationTestCase
     {
         $client = $this->buildClient(['globalContext' => ['user' => ['isHuman' => 'verified']]]);
         $scope = $client->withContext(['user' => ['isHuman' => '?']]);
-        $actual = $scope->featureIsOn('mixed.case.property.name');
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'mixed.case.property.name\')');
+        $actual = $scope->isEnabled('mixed.case.property.name');
+        self::assertSame(false, $actual, '$scope->isEnabled(\'mixed.case.property.name\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -63,8 +63,8 @@ final class ContextPrecedenceTest extends IntegrationTestCase
     {
         $client = $this->buildClient(['globalContext' => ['user' => ['isHuman' => '?']]]);
         $scope = $client->withContext(['user' => ['isHuman' => 'verified']]);
-        $actual = $scope->featureIsOn('mixed.case.property.name');
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'mixed.case.property.name\')');
+        $actual = $scope->isEnabled('mixed.case.property.name');
+        self::assertSame(true, $actual, '$scope->isEnabled(\'mixed.case.property.name\')');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -73,8 +73,8 @@ final class ContextPrecedenceTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['isHuman' => 'verified']]);
-        $actual = $scope->featureIsOn('mixed.case.property.name', ['user' => ['isHuman' => '?']]);
-        self::assertSame(false, $actual, '$scope->featureIsOn(\'mixed.case.property.name\', [\'user\' => [\'isHuman\' => \'?\']])');
+        $actual = $scope->isEnabled('mixed.case.property.name', ['user' => ['isHuman' => '?']]);
+        self::assertSame(false, $actual, '$scope->isEnabled(\'mixed.case.property.name\', [\'user\' => [\'isHuman\' => \'?\']])');
         $this->acknowledgeExpectedWarnings();
     }
 
@@ -83,8 +83,8 @@ final class ContextPrecedenceTest extends IntegrationTestCase
     {
         $client = $this->buildClient();
         $scope = $client->withContext(['user' => ['isHuman' => '?']]);
-        $actual = $scope->featureIsOn('mixed.case.property.name', ['user' => ['isHuman' => 'verified']]);
-        self::assertSame(true, $actual, '$scope->featureIsOn(\'mixed.case.property.name\', [\'user\' => [\'isHuman\' => \'verified\']])');
+        $actual = $scope->isEnabled('mixed.case.property.name', ['user' => ['isHuman' => 'verified']]);
+        self::assertSame(true, $actual, '$scope->isEnabled(\'mixed.case.property.name\', [\'user\' => [\'isHuman\' => \'verified\']])');
         $this->acknowledgeExpectedWarnings();
     }
 

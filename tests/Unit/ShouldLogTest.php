@@ -11,7 +11,7 @@ use Quonfig\Client;
 use Quonfig\Tests\Support\CapturingLogger;
 use Quonfig\Tests\Support\HttpStub;
 
-/** shouldLog / shouldLogPath, a port of sdk-go logger.go. */
+/** shouldLog(configKey:|loggerPath:), as sdk-node and sdk-python; the logic is a port of sdk-go logger.go. */
 final class ShouldLogTest extends TestCase
 {
     private string $dir;
@@ -56,7 +56,10 @@ final class ShouldLogTest extends TestCase
     /** @param array<string, mixed> $options */
     private function client(array $options = []): Client
     {
-        return new Client($options + ['dataDir' => $this->dir, 'environment' => 'Production', 'logger' => $this->logger, 'telemetry' => false]);
+        // Telemetry off: datadir mode reads QUONFIG_BACKEND_SDK_KEY, so a
+        // developer with it set would otherwise POST test evaluations.
+        return new Client($options + ['datadir' => $this->dir, 'environment' => 'Production', 'logger' => $this->logger,
+            'collectEvaluationSummaries' => false, 'contextUploadMode' => 'none']);
     }
 
     /** @return iterable<array{string, bool}> */
@@ -96,33 +99,33 @@ final class ShouldLogTest extends TestCase
         self::assertSame([], $this->logger->records);
     }
 
-    public function testShouldLogPathUsesTheLoggerKeyAndTheLoggingContext(): void
+    public function testShouldLogLoggerPathUsesTheLoggerKeyAndTheLoggingContext(): void
     {
         $client = $this->client(['loggerKey' => 'log-level.app']);
-        self::assertTrue($client->shouldLogPath('MyApp::Auth', 'debug'));
-        self::assertFalse($client->shouldLogPath('MyApp::Billing', 'debug'));
-        self::assertTrue($client->shouldLogPath('MyApp::Billing', 'warn'));
+        self::assertTrue($client->shouldLog(loggerPath: 'MyApp::Auth', desiredLevel: 'debug'));
+        self::assertFalse($client->shouldLog(loggerPath: 'MyApp::Billing', desiredLevel: 'debug'));
+        self::assertTrue($client->shouldLog(loggerPath: 'MyApp::Billing', desiredLevel: 'warn'));
         // The path is passed through verbatim, never normalized.
-        self::assertFalse($client->shouldLogPath('myapp.auth', 'debug'));
+        self::assertFalse($client->shouldLog(loggerPath: 'myapp.auth', desiredLevel: 'debug'));
     }
 
-    public function testShouldLogPathLayersTheLoggingContextOverTheCallersContext(): void
+    public function testShouldLogLoggerPathLayersTheLoggingContextOverTheCallersContext(): void
     {
         $client = $this->client(['loggerKey' => 'log-level.app']);
         // The logger path rule comes first, so it wins over user u-quiet.
-        self::assertTrue($client->shouldLogPath('MyApp::Auth', 'debug', ['user' => ['key' => 'u-quiet']]));
-        self::assertFalse($client->shouldLogPath('MyApp::Billing', 'warn', ['user' => ['key' => 'u-quiet']]));
+        self::assertTrue($client->shouldLog(loggerPath: 'MyApp::Auth', desiredLevel: 'debug', context: ['user' => ['key' => 'u-quiet']]));
+        self::assertFalse($client->shouldLog(loggerPath: 'MyApp::Billing', desiredLevel: 'warn', context: ['user' => ['key' => 'u-quiet']]));
         // A caller's own quonfig-sdk-logging context is replaced.
-        self::assertTrue($client->shouldLogPath('MyApp::Auth', 'debug', ['quonfig-sdk-logging' => ['key' => 'other']]));
-        self::assertFalse($client->withContext(['user' => ['key' => 'u-quiet']])->shouldLogPath('MyApp::Billing', 'warn'));
+        self::assertTrue($client->shouldLog(loggerPath: 'MyApp::Auth', desiredLevel: 'debug', context: ['quonfig-sdk-logging' => ['key' => 'other']]));
+        self::assertFalse($client->withContext(['user' => ['key' => 'u-quiet']])->shouldLog(loggerPath: 'MyApp::Billing', desiredLevel: 'warn'));
     }
 
-    public function testShouldLogPathOverridesABoundLoggingContext(): void
+    public function testShouldLogLoggerPathOverridesABoundLoggingContext(): void
     {
         $client = $this->client(['loggerKey' => 'log-level.app']);
         $bound = $client->withContext(['quonfig-sdk-logging' => ['key' => 'other']]);
-        self::assertTrue($bound->shouldLogPath('MyApp::Auth', 'debug'));
-        self::assertFalse($bound->shouldLogPath('MyApp::Billing', 'debug'));
+        self::assertTrue($bound->shouldLog(loggerPath: 'MyApp::Auth', desiredLevel: 'debug'));
+        self::assertFalse($bound->shouldLog(loggerPath: 'MyApp::Billing', desiredLevel: 'debug'));
     }
 
     public function testAMalformedPerCallContextNeverThrowsOrLogs(): void
@@ -131,16 +134,38 @@ final class ShouldLogTest extends TestCase
         // never-throw contract still holds: log everything, write nothing.
         $client = $this->client(['loggerKey' => 'log-level.app', 'onNoDefault' => 'error']);
         self::assertTrue($client->shouldLog('log-level.app', 'debug', ['user' => 'notarray']));
-        self::assertTrue($client->shouldLogPath('MyApp::Billing', 'debug', ['user' => 'bad']));
+        self::assertTrue($client->shouldLog(loggerPath: 'MyApp::Billing', desiredLevel: 'debug', context: ['user' => 'bad']));
         self::assertTrue($client->withContext(['user' => ['key' => 'u-quiet']])->shouldLog('log-level.app', 'trace', ['user' => 'bad']));
         self::assertSame([], $this->logger->records);
     }
 
-    public function testShouldLogPathWithoutALoggerKeyIsAProgrammingError(): void
+    public function testShouldLogLoggerPathWithoutALoggerKeyIsAProgrammingError(): void
     {
         $this->expectException(\LogicException::class);
         $this->expectExceptionMessage('loggerKey');
-        $this->client()->shouldLogPath('MyApp::Auth', 'debug');
+        $this->client()->shouldLog(loggerPath: 'MyApp::Auth', desiredLevel: 'debug');
+    }
+
+    public function testShouldLogTakesConfigKeyByName(): void
+    {
+        self::assertTrue($this->client()->shouldLog(configKey: 'log-level.app', desiredLevel: 'warn'));
+        self::assertFalse($this->client()->shouldLog(configKey: 'log-level.app', desiredLevel: 'warn', context: ['user' => ['key' => 'u-quiet']]));
+    }
+
+    /** @return iterable<string, array{array<string, string>}> */
+    public static function misuse(): iterable
+    {
+        yield 'neither key' => [['desiredLevel' => 'warn']];
+        yield 'both keys' => [['configKey' => 'log-level.app', 'loggerPath' => 'MyApp::Auth', 'desiredLevel' => 'warn']];
+        yield 'no level' => [['configKey' => 'log-level.app']];
+    }
+
+    /** @param array<string, string> $args */
+    #[DataProvider('misuse')]
+    public function testShouldLogMisuseIsAnInvalidArgument(array $args): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->client(['loggerKey' => 'log-level.app'])->shouldLog(...$args);
     }
 
     public function testLoggerKeyMustBeANonEmptyString(): void
@@ -152,20 +177,23 @@ final class ShouldLogTest extends TestCase
 
     public function testNoWarningsOnTheHappyPath(): void
     {
-        $this->client(['loggerKey' => 'log-level.app'])->shouldLogPath('MyApp::Auth', 'debug');
+        $this->client(['loggerKey' => 'log-level.app'])->shouldLog(loggerPath: 'MyApp::Auth', desiredLevel: 'debug');
         self::assertSame([], array_filter($this->logger->records, static fn(array $r): bool => $r['level'] === LogLevel::WARNING));
     }
 
     /**
-     * shouldLogPath reports the quonfig-sdk-logging named context as an
+     * shouldLog(loggerPath:) reports the quonfig-sdk-logging named context as an
      * example context (api-telemetry's logger capture depends on it), and a
      * log level evaluation is never counted in the evaluation summaries.
      */
-    public function testShouldLogPathRecordsTheSdkLoggingExampleContext(): void
+    public function testShouldLogLoggerPathRecordsTheSdkLoggingExampleContext(): void
     {
         $sink = HttpStub::always(200, '{}');
-        $client = $this->client(['loggerKey' => 'log-level.app', 'telemetry' => true, 'sdkKey' => 'k', 'telemetryUrl' => $sink->url()]);
-        self::assertTrue($client->shouldLogPath('MyApp::Auth', 'debug', ['user' => ['key' => 'u1']]));
+        $client = $this->client([
+            'loggerKey' => 'log-level.app', 'sdkKey' => 'k', 'telemetryUrl' => $sink->url(),
+            'collectEvaluationSummaries' => true, 'contextUploadMode' => 'periodic_example',
+        ]);
+        self::assertTrue($client->shouldLog(loggerPath: 'MyApp::Auth', desiredLevel: 'debug', context: ['user' => ['key' => 'u1']]));
         $client->close();
 
         $contexts = [];
