@@ -472,6 +472,12 @@ final class Client
     private static function stringOption(array $options, string $name, string $env): ?string
     {
         $value = $options[$name] ?? null;
+        // getenv() returns false for an unset variable, so
+        // `'sdkKey' => getenv('QUONFIG_BACKEND_SDK_KEY')` passes false: read
+        // it as "not set" rather than as a bad option type.
+        if ($value === false) {
+            $value = null;
+        }
         if ($value !== null && !\is_string($value)) {
             throw new \InvalidArgumentException("{$name} must be a string");
         }

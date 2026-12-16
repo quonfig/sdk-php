@@ -110,6 +110,29 @@ final class ParitySurfaceTest extends TestCase
         }
     }
 
+    /**
+     * `'sdkKey' => getenv('QUONFIG_BACKEND_SDK_KEY')` is the idiomatic PHP
+     * spelling, and getenv() returns false for an unset variable. That must
+     * read as "not set", not as a bad option type.
+     */
+    public function testAnUnsetGetenvSdkKeyIsAnInvalidSdkKeyError(): void
+    {
+        $this->expectException(InvalidSdkKeyError::class);
+        new Client(['sdkKey' => getenv('QUONFIG_BACKEND_SDK_KEY'), 'logger' => $this->logger]);
+    }
+
+    public function testAnUnsetGetenvSdkKeyIsFineInDatadirMode(): void
+    {
+        self::assertTrue($this->client(['sdkKey' => getenv('QUONFIG_BACKEND_SDK_KEY')])->getBool('on'));
+    }
+
+    public function testANonStringSdkKeyIsStillRejected(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('sdkKey must be a string');
+        $this->client(['sdkKey' => 123]);
+    }
+
     public function testIsEnabled(): void
     {
         $client = $this->client();
