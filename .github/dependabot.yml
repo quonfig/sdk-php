@@ -1,0 +1,42 @@
+# Dependabot version updates (SOC 2 SSDLC, qfg-66ko.3). Weekly; minor and
+# patch bumps are grouped into one PR per ecosystem, majors stay separate.
+# Security updates are enabled in the repo settings and are not grouped here.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "ci"
+    labels:
+      - dependencies
+      - github-actions
+    groups:
+      github-actions-minor-patch:
+        update-types: ["minor", "patch"]
+
+  # No composer.lock is committed, so Dependabot proposes composer.json
+  # constraint changes only.
+  - package-ecosystem: composer
+    directory: "/"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "deps"
+    labels:
+      - dependencies
+      - php
+    open-pull-requests-limit: 5
+    groups:
+      composer-minor-patch:
+        update-types: ["minor", "patch"]
+    ignore:
+      # Runtime dependency of the published package (composer.json require).
+      # Our constraint is what customers must install alongside us, so
+      # changing it is a deliberate release decision, not a Dependabot PR.
+      - dependency-name: "psr/log"
