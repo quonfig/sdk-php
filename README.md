@@ -44,7 +44,12 @@ Your Quonfig workspace is a git repo of JSON files. Pull it in your build and
 ship it with the app:
 
 ```bash
-qfg pull --dir ./quonfig-workspace
+qfg pull --dir ./build/quonfig
+# Ship the files and the commit id, but not the clone's .git directory:
+# its .git/config holds the read token qfg used to clone the workspace.
+mkdir -p ./quonfig-workspace/.git
+rsync -a --delete --exclude .git ./build/quonfig/ ./quonfig-workspace/
+git -C ./build/quonfig rev-parse HEAD > ./quonfig-workspace/.git/HEAD
 ```
 
 Then point the client at it and pick the environment to evaluate:
@@ -72,9 +77,11 @@ compiles the workspace once and caches the result in APCu (else in a private
 file under the system temp directory). The cache key is the commit the
 workspace's `.git/HEAD` points at, so:
 
-- Keep `.git` (at least `.git/HEAD` and the ref it names) in the deployed
-  directory. Without it the SDK hashes every workspace file on each request to
-  detect changes, which works but costs more.
+- Ship a `.git/HEAD` that holds the commit id, as the build step above does.
+  Do not ship the clone's whole `.git` directory: `qfg pull` stores a read
+  token for your workspace repo in its `.git/config`. Without any
+  `.git/HEAD` the SDK hashes every workspace file on each request to detect
+  changes, which works but costs more.
 - Deploy a new workspace by checking it out into a new directory and swapping
   a symlink, not by editing files in place. Uncommitted edits are not picked
   up until HEAD moves.
@@ -108,8 +115,10 @@ else a private file under `sys_get_temp_dir()`.
   change reaches a host within `snapshotTtl` of its next request.
 
 Each refresh, `304`s included, is one billed delivery request. At the default
-15s TTL that is about 4 a minute per shared store (one per host, or one per
-FPM pool when APCu is on) while it serves traffic. An idle host fetches nothing.
+15s TTL that is about 4 a minute per shared store (one per host for the file
+store, or one per PHP-FPM master when APCu is on) while it serves traffic. An
+idle host fetches nothing. Long-lived workers that call `refresh()` themselves
+are billed differently; see the worker section below.
 
 ### If Quonfig is unreachable on a cold host
 
@@ -153,7 +162,8 @@ if ($quonfig->isEnabled('new-checkout')) {
 
 `isEnabled()` is true only when the flag resolves to the bool `true`. It never
 throws: a missing key, no matching rule, a non-bool value or any error is
-`false`, with one WARN per key.
+`false`, with one WARN per key (none for a missing key under
+`onNoDefault: ignore`).
 
 ### Typed getters
 
@@ -172,7 +182,7 @@ $pricing = $quonfig->getJson('pricing-table', default: []);
 
 - A missing key, or a read that fails (a value of another type, a malformed
   value, an unset `ENV_VAR`, a decryption failure), returns your default. A
-  failed read also logs one WARN per key. An explicit `null` default counts as
+  failed read also logs one WARN per key per process. An explicit `null` default counts as
   a default.
 - There is no string coercion: a stored string `"false"` is not a bool and
   `"3"` is not an int. An int is accepted for a float.
@@ -183,8 +193,8 @@ $pricing = $quonfig->getJson('pricing-table', default: []);
 | `onNoDefault` | A missing key | A failed read |
 |---|---|---|
 | `error` (default) | throws `MissingDefaultError` | throws the failure's class: `TypeMismatchError`, `EnvVarParseError`, `MissingEnvVarError` or `DecryptionError` |
-| `warn` | returns `null`, logs a WARN | returns `null`, logs a WARN |
-| `ignore` | returns `null` | returns `null`, logs a WARN |
+| `warn` | returns `null`, logs a WARN on every such read | returns `null`, logs one WARN per key |
+| `ignore` | returns `null` | returns `null`, logs one WARN per key |
 
 Every exception is under `Quonfig\Exception\` and extends
 `Quonfig\Exception\QuonfigException`.
@@ -288,9 +298,33 @@ state; use `withContext()` for request context.
 
 A long-lived worker re-reads the shared store every `snapshotTtl`, so it picks
 up a snapshot any other process on the host refreshed. It does not refresh on
-its own until the process exits, so call `refresh()` on your own timer: in a
-web worker from a hook that runs after the response, in a queue worker between
-jobs:
+its own until the process exits, so something on the host has to call
+`refresh()` on a timer.
+
+`refresh()` always fetches: it does not check whether another process on the
+host refreshed the shared store a moment ago. Each call is its own billed
+delivery request, so if every worker calls it every 15s, a host with N workers
+makes about N x 4 requests a minute, not 4. To keep it at 4 a minute per host,
+call `refresh()` from one process per host, such as a small loop the workers
+share the store with:
+
+```php
+// bin/quonfig-refresh.php, run once per host (supervisor, systemd, a sidecar).
+$quonfig = new Quonfig\Client(); // same sdkKey and apiUrls as the workers
+while (true) {
+    $quonfig->refresh(); // never throws; keeps the current config on failure
+    sleep(15);
+}
+```
+
+The loop and the workers share the snapshot through the temp-dir file store.
+Leave APCu off in the CLI (the default, `apc.enable_cli=0`): each CLI process
+gets its own APCu memory, so a snapshot the loop wrote there would not reach
+the workers.
+
+If you would rather refresh from inside each worker (simpler, at N times the
+requests), do it from a hook that runs after the response, or between jobs in a
+queue worker:
 
 ```php
 use Illuminate\Support\Facades\Event;
