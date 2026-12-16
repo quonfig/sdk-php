@@ -44,6 +44,7 @@ declare(strict_types=1);
  *   CHAOS_POLL_MS           expectation poll interval (default 200)
  */
 
+use Quonfig\Chaos\AppEnv;
 use Quonfig\Chaos\Expectations;
 use Quonfig\Chaos\ExpectationState;
 use Quonfig\Chaos\Expressions;
@@ -214,6 +215,9 @@ function runScenario(Toxiproxy $tp, array $run, string $dir): array
         [PHP_BINARY, '-d', 'apc.enable_cli=0', '-d', "sys_temp_dir={$dir}", __DIR__ . '/app.php', $log, ...API_URLS],
         [0 => ['file', '/dev/null', 'r'], 1 => ['file', $out, 'a'], 2 => ['file', $out, 'a']],
         $pipes,
+        null,
+        // No inherited QUONFIG_* vars: local and CI runs build the same client.
+        AppEnv::forApp(getenv()),
     );
     if (!is_resource($app)) {
         throw new RuntimeException('cannot start chaos/app.php');

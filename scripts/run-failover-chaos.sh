@@ -10,8 +10,9 @@
 #     off the secondary, fast.
 #   - ordering suite (o01-o05): TWO upstreams pinned to divergent
 #     Meta.generations (one pair per scenario via FIXTURE_GENERATION).
-# The SDK itself runs in chaos/app.php, one long-running PHP CLI worker with
-# the shipped defaults; the runner reads the host's shared snapshot store.
+# The SDK itself runs in chaos/app.php, one long-lived PHP process emulating
+# a stream of PHP-FPM requests, with the shipped defaults; the runner reads
+# the host's shared snapshot store.
 #
 # So this wrapper:
 #   1. Builds the api-delivery binary once (GOWORK=off so the pinned sdk-go

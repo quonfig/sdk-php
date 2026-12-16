@@ -3,8 +3,9 @@
 declare(strict_types=1);
 
 /*
- * The failover-chaos app process: one long-running PHP CLI worker with the
- * shipped long-lived defaults (plan section 9, "Failover-chaos").
+ * The failover-chaos app process: one long-lived PHP process that emulates
+ * a stream of PHP-FPM requests sharing one host store, with the shipped
+ * defaults (plan section 9, "Failover-chaos").
  *
  *   php chaos/app.php <log-file> <primary-url> <secondary-url>
  *
@@ -15,9 +16,15 @@ declare(strict_types=1);
  * hedge 2s, leg abort 6s, initTimeout 10s, onInitFailure fail, snapshotTtl
  * 15s. Then it serves "requests" until killed: each one evaluates a key
  * (the client re-reads the shared store on TTL and schedules a due refresh)
- * and ends the way a request does in a worker, by running the SDK's
- * after-response phase, which is what its shutdown hook runs under
- * PHP-FPM.
+ * and then runs the SDK's after-response phase by hand.
+ *
+ * That AfterResponse::run() call is @internal and is NOT what a plain CLI
+ * worker does: in production it runs only from the shutdown hook, i.e. at
+ * the end of each PHP-FPM request (or when a CLI process exits). Calling it
+ * here stands in for the end of each FPM request, so this harness proves
+ * the FPM refresh path. A long-lived CLI worker that never calls
+ * $client->refresh() does not refresh in-process today; that SDK gap is
+ * tracked separately and is not covered by this rig.
  *
  * The runner (chaos/failover-chaos.php) reads the shared snapshot store and
  * this process's log; it never talks to this process.
@@ -59,6 +66,7 @@ fwrite(STDERR, sprintf("chaos app: client constructed (generation %d via %s)\n",
 $until = microtime(true) + 300;
 while (microtime(true) < $until) {
     $client->isEnabled('chaos-app-request');
+    // The end of an emulated FPM request: the shutdown hook's work.
     AfterResponse::run();
     usleep(100_000);
 }

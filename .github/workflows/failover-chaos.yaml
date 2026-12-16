@@ -6,8 +6,8 @@ name: Failover Chaos
 # Modeled on sdk-ruby's failover-chaos.yaml.
 #
 # The PHP runner (chaos/failover-chaos.php) spawns its own fixture
-# upstream(s) and runs the SDK in chaos/app.php, one long-running PHP CLI
-# worker with the shipped defaults; this job builds api-delivery and boots
+# upstream(s) and runs the SDK in chaos/app.php, one long-lived PHP process
+# with the shipped defaults that emulates a stream of PHP-FPM requests; this job builds api-delivery and boots
 # toxiproxy through scripts/run-failover-chaos.sh. Wall clock ~3 min.
 #
 # Scenarios gated here: f01-f04 (failover) + o01-o05 (ordering). f05 (SSE
@@ -30,18 +30,25 @@ permissions:
 jobs:
   failover-chaos:
     name: Failover + Ordering Chaos
-    # GitHub does not expose Actions secrets to Dependabot pull_request runs,
-    # so the api-delivery checkout cannot work there. Skip the job on
-    # Dependabot PRs (as sdk-ruby does); it runs in full on main after merge.
-    if: github.actor != 'dependabot[bot]'
+    # GitHub does not expose Actions secrets to Dependabot pull_request runs
+    # or to pull_request runs from forks (this repo is public), so the
+    # api-delivery checkout cannot work there. Skip the job on those PRs (as
+    # sdk-ruby does for Dependabot); a skipped job satisfies a required
+    # check, and the job runs in full on main after merge and nightly.
+    if: >-
+      github.actor != 'dependabot[bot]' &&
+      (github.event_name != 'pull_request' ||
+       github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     # Suite is ~3 min; scenarios fail fast on their own wall_clock_seconds,
     # so this only kicks in if something hangs.
     timeout-minutes: 30
     steps:
       # api-delivery is private and the default GITHUB_TOKEN cannot read it.
-      # Fail loudly, never skip, when the read token is missing: a green
-      # check that ran nothing would claim failover is proven.
+      # On a run that should have the secret (fork and Dependabot PRs are
+      # skipped above), fail loudly rather than skip when the read token is
+      # missing: a green check that ran nothing would claim failover is
+      # proven.
       - name: Require QUONFIG_REPO_TOKEN
         env:
           QUONFIG_REPO_TOKEN: ${{ secrets.QUONFIG_REPO_TOKEN }}
