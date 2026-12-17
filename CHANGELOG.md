@@ -7,6 +7,13 @@ installed caller. They align the public API with sdk-node and sdk-ruby
 (cross-SDK parity review, `project/plans/2026-12-16-new-sdk-parity-review.md`
 in the Quonfig monorepo).
 
+### Added before the first release
+
+- Dev context, as in sdk-go, sdk-node, sdk-ruby, sdk-python and sdk-net:
+  where `qfg login` wrote `~/.quonfig/tokens.json`, `quonfig-user.email` is
+  added to the global context. On by default; turn it off with the
+  `enableQuonfigUserContext` option or `QUONFIG_DEV_CONTEXT=false`.
+
 ### Changed before the first release
 
 - `featureIsOn()` is now `isEnabled()`, and `ready()` is now `isReady()`.
