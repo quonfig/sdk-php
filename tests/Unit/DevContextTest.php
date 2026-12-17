@@ -118,6 +118,34 @@ final class DevContextTest extends TestCase
         self::assertNotEmpty(array_filter($logger->records, static fn(array $r): bool => str_contains((string) $r['message'], 'dev-context')));
     }
 
+    public function testMalformedFileWarnsOncePerProcess(): void
+    {
+        $this->tokens('{not json either');
+        $first = new CapturingLogger();
+        $second = new CapturingLogger();
+        $this->client([], $first)->getString('who');
+        $this->client([], $second)->getString('who');
+        self::assertCount(1, self::devContextWarnings($first));
+        self::assertCount(0, self::devContextWarnings($second));
+    }
+
+    /** As sdk-go: JSON of the wrong shape is a parse failure and WARNs. */
+    public function testWrongShapeWarns(): void
+    {
+        foreach (['[]', '"x"', '{"userEmail":5}'] as $i => $json) {
+            $this->tokens($json . str_repeat(' ', $i)); // a new size per case, so it is not deduplicated
+            $logger = new CapturingLogger();
+            self::assertSame('everyone', $this->client([], $logger)->getString('who'));
+            self::assertCount(1, self::devContextWarnings($logger), $json);
+        }
+    }
+
+    /** @return list<mixed> */
+    private static function devContextWarnings(CapturingLogger $logger): array
+    {
+        return array_values(array_filter($logger->records, static fn(array $r): bool => str_contains((string) $r['message'], 'dev-context')));
+    }
+
     public function testMissingUserEmailIsANoOp(): void
     {
         $this->tokens('{"accessToken":"x"}');
