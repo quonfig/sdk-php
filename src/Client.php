@@ -16,6 +16,7 @@ use Quonfig\Internal\Datadir\CompiledDatadir;
 use Quonfig\Internal\Delivery\CurlTransport;
 use Quonfig\Internal\Delivery\Delivery;
 use Quonfig\Internal\Delivery\DeliveryConfig;
+use Quonfig\Internal\DevContext;
 use Quonfig\Internal\Engine;
 use Quonfig\Internal\ErrorLogLogger;
 use Quonfig\Internal\Evaluator\ContextSet;
@@ -77,6 +78,10 @@ use Quonfig\Internal\Telemetry\TelemetryFactory;
  *     datadir mode. The environment is required there and ignored, with a
  *     WARN, in delivery mode, where the SDK key decides it.
  *   - globalContext: a context applied to every evaluation.
+ *   - enableQuonfigUserContext (env QUONFIG_DEV_CONTEXT, default true):
+ *     add quonfig-user.email from the `qfg login` tokens file
+ *     (~/.quonfig/tokens.json) to the global context. A no-op where there
+ *     is no tokens file, as on production servers.
  *   - onNoDefault: "error" (default), "warn" or "ignore"; see Getters.
  *   - logger: a PSR-3 logger. Default: error_log() for WARNING and above.
  *   - loggerKey: the log level config shouldLog(loggerPath: ...) reads, such as
@@ -89,6 +94,7 @@ final class Client
     private const OPTIONS = [
         'sdkKey', 'apiUrls', 'telemetryUrl', 'datadir', 'environment', 'globalContext', 'logger', 'loggerKey',
         'onNoDefault', 'initTimeout', 'onInitFailure', 'snapshotTtl', 'collectEvaluationSummaries', 'contextUploadMode',
+        'enableQuonfigUserContext',
     ];
 
     private const CONTEXT_UPLOAD_MODES = [Telemetry::MODE_NONE, Telemetry::MODE_SHAPES, Telemetry::MODE_EXAMPLES];
@@ -163,7 +169,11 @@ final class Client
         if (!\is_array($globalContext)) {
             throw new \InvalidArgumentException('globalContext must be an array of named contexts');
         }
-        $this->globalContext = ContextSet::from($globalContext);
+        $globalContext = ContextSet::from($globalContext);
+        $devContextOption = $options['enableQuonfigUserContext'] ?? null;
+        if ($devContextOption !== null && !\is_bool($devContextOption)) {
+            throw new \InvalidArgumentException('enableQuonfigUserContext must be a bool');
+        }
         $loggerKey = $options['loggerKey'] ?? null;
         if ($loggerKey !== null && (!\is_string($loggerKey) || $loggerKey === '')) {
             throw new \InvalidArgumentException('loggerKey must be a non-empty string, such as "log-level.my-app"');
@@ -204,6 +214,13 @@ final class Client
         if ($apiUrls !== null && (!\is_array($apiUrls) || $apiUrls === [] || !array_is_list($apiUrls) || array_filter($apiUrls, static fn(mixed $u): bool => !\is_string($u) || $u === '') !== [])) {
             throw new \InvalidArgumentException('apiUrls must be a non-empty list of URLs, primary first');
         }
+
+        // Dev context (sdk-go dev_context.go): quonfig-user.email from the
+        // `qfg login` tokens file; the customer's globalContext wins.
+        $devContext = DevContext::enabled($devContextOption)
+            ? DevContext::load($apiUrls ?? ["https://primary.{$domain}"], $logger)
+            : null;
+        $this->globalContext = $devContext !== null ? $devContext->mergedWith($globalContext) : $globalContext;
 
         $datadir = self::stringOption($options, 'datadir', 'QUONFIG_DIR');
         $environment = self::stringOption($options, 'environment', 'QUONFIG_ENVIRONMENT');

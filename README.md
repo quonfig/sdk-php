@@ -217,6 +217,12 @@ Contexts layer from least to most specific: the `globalContext` option, then
 `withContext()`, then the per-call context. A named context replaces the one
 of the same name below it.
 
+On a developer machine where someone ran `qfg login`, the SDK also adds
+`quonfig-user.email` from `~/.quonfig/tokens.json` beneath the
+`globalContext`, so you can target a rule at yourself. Where there is no
+tokens file, as on servers, this does nothing. Turn it off with
+`'enableQuonfigUserContext' => false` or `QUONFIG_DEV_CONTEXT=false`.
+
 `withContext()` returns a request-scoped `BoundClient` with the same read
 methods. Build it once per request; do not store it on a long-lived object:
 
@@ -296,55 +302,36 @@ FrankenPHP workers, and CLI queue workers or daemons. Build the client once
 per process and share it. It holds no per-request
 state; use `withContext()` for request context.
 
-A long-lived worker re-reads the shared store every `snapshotTtl`, so it picks
-up a snapshot any other process on the host refreshed. It does not refresh on
-its own until the process exits, so something on the host has to call
-`refresh()` on a timer.
-
-`refresh()` always fetches: it does not check whether another process on the
-host refreshed the shared store a moment ago. Each call is its own billed
-delivery request, so if every worker calls it every 15s, a host with N workers
-makes about N x 4 requests a minute, not 4. To keep it at 4 a minute per host,
-call `refresh()` from one process per host, such as a small loop the workers
-share the store with:
+A long-lived worker does not refresh config on its own: the after-response
+refresh runs only when a PHP process ends. Call `refresh()` on a timer, every
+15s or so, from a point between requests or jobs:
 
 ```php
-// bin/quonfig-refresh.php, run once per host (supervisor, systemd, a sidecar).
-$quonfig = new Quonfig\Client(); // same sdkKey and apiUrls as the workers
-while (true) {
+// Between requests or jobs in your worker loop:
+static $last = null;
+$last ??= time(); // the constructor just loaded config
+if (time() - $last >= 15) {
+    $last = time();
     $quonfig->refresh(); // never throws; keeps the current config on failure
-    sleep(15);
 }
 ```
 
-The loop and the workers share the snapshot through the temp-dir file store.
-Leave APCu off in the CLI (the default, `apc.enable_cli=0`): each CLI process
-gets its own APCu memory, so a snapshot the loop wrote there would not reach
-the workers.
+In Laravel Octane, put that in a `RequestTerminated` listener; in a queue
+worker, in a `Queue::looping()` callback.
 
-If you would rather refresh from inside each worker (simpler, at N times the
-requests), do it from a hook that runs after the response, or between jobs in a
-queue worker:
+The worker also re-reads the shared snapshot store every `snapshotTtl`, so it
+picks up a snapshot another process on the host wrote. `refresh()` always
+fetches, and each call is a billed delivery request: N workers each calling it
+every 15s make about N x 4 requests a minute. To keep it at about 4 a minute per
+host, call `refresh()` from one process per host instead (a small loop run by
+supervisor, systemd or a sidecar, with the same `sdkKey` and `apiUrls`) and
+let the workers pick the snapshot up from the store.
 
-```php
-use Illuminate\Support\Facades\Event;
-use Laravel\Octane\Events\RequestTerminated;
-use Quonfig\Client;
-
-// In a service provider's boot():
-Event::listen(RequestTerminated::class, function () {
-    static $last = 0;
-    if (time() - $last >= 15) {
-        $last = time();
-        app(Client::class)->refresh(); // never throws; keeps the current config on failure
-    }
-});
-```
-
-APCu is off in the CLI by default (`apc.enable_cli=0`), so Octane and
-RoadRunner workers share the snapshot through the temp-dir file unless you
-enable it. Call `close()` when a long-lived process is done with the client
-to send its last telemetry.
+APCu is off in the CLI by default (`apc.enable_cli=0`), so workers and such a
+loop share the snapshot through the temp-dir file store. Leave it off: each
+CLI process gets its own APCu memory, so a snapshot one wrote there would not
+reach the others. Call `close()` when a long-lived process is done with the
+client to send its last telemetry.
 
 ### Serverless (Bref, Laravel Vapor)
 
@@ -411,6 +398,7 @@ $quonfig = new Client([
     'onInitFailure' => 'fail',        // fail | continue | wait
     'onNoDefault' => 'error',         // error | warn | ignore
     'globalContext' => [],            // applied to every evaluation
+    'enableQuonfigUserContext' => true, // add quonfig-user.email from qfg login (env QUONFIG_DEV_CONTEXT)
     'logger' => null,                 // any PSR-3 logger; default error_log() for WARNING and up
     'loggerKey' => null,              // the log level config shouldLog(loggerPath: ...) reads
     'collectEvaluationSummaries' => true,
